@@ -17,4 +17,9 @@ if ! systemctl --user start "$PROXY_UNIT" 2>/dev/null; then
     pgrep -f insightful-tray-proxy.py >/dev/null ||
         setsid -f "$HOME/.local/bin/insightful-tray-proxy.py" >/dev/null 2>&1
 fi
-exec "${WORKPULS_APPIMAGE:-$HOME/Downloads/Workpuls.AppImage}" --no-sandbox "$@"
+
+# Dark mode. Workpuls has no theme setting and hardcodes a white page, so let
+# Chromium darken it. --enable-features=WebContentsForceDark and
+# --force-dark-mode do nothing in Electron; only this blink setting works.
+# Don't also invert the window with Meta+Ctrl+U, or it turns light again.
+exec "${WORKPULS_APPIMAGE:-$HOME/Downloads/Workpuls.AppImage}" --no-sandbox --blink-settings=forceDarkModeEnabled=true "$@"
