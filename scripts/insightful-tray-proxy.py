@@ -28,7 +28,17 @@ IMPLEMENTATION NOTES
   inside a slot into an abort() -- the process dies with SIGABRT rather than
   printing a traceback. Every slot below is therefore wrapped.
 * The agent's bus name and menu item ids both change when it restarts, so they
-  are re-resolved on every use and never cached.
+  are re-resolved on every use. The direct bus lookup below remembers the last
+  name it found, but re-checks it on every use.
+* The agent does not always get its item into the tray watcher's registry. On
+  2026-10-02 the item was alive on the bus (:1.x/org/ayatana/NotificationItem/
+  workpuls_agent1, Status "Active") but missing from RegisteredStatusNotifierItems,
+  so the proxy decided the agent was gone and kept its icon hidden. When the
+  watcher does not list it, the proxy now looks the item up on the bus directly:
+  a connection owned by a Workpuls process whose item at the agent's path answers
+  Id == "workpuls-agent1". One of the agent's connections never answers at all,
+  so those calls use a short timeout and a connection that times out is skipped
+  from then on.
 * Qt registers the icon with the tray once, on show(), and never retries. At
   login this proxy can start before Plasma's tray (StatusNotifierWatcher) is up
   -- Plasma 6 launches autostart entries through systemd and ignores
@@ -49,6 +59,7 @@ IMPLEMENTATION NOTES
 
 import os
 import sys
+import time
 import traceback
 from pathlib import Path
 
@@ -65,6 +76,14 @@ ICON_PATH = str(Path.home() / ".local/share/icons/hicolor/512x512/apps/insightfu
 
 # Left-click triggers the first menu entry whose label starts with one of these.
 SHOW_LABELS = ("show insightful", "show", "open insightful")
+
+# The agent's own item, for finding it when the watcher does not list it.
+AGENT_ID = "workpuls-agent1"
+AGENT_PATH = "/org/ayatana/NotificationItem/workpuls_agent1"
+DIRECT_SCAN_INTERVAL = 5.0  # seconds between full bus scans while it is missing
+DIRECT_CALL_TIMEOUT = 0.5   # seconds; one of the agent's connections never answers
+
+_direct = {"name": None, "next_scan": 0.0, "stuck": set()}
 
 
 def guard(func):
@@ -87,7 +106,7 @@ def find_agent_item(bus):
         props = dbus.Interface(watcher, "org.freedesktop.DBus.Properties")
         items = props.Get(WATCHER_NAME, "RegisteredStatusNotifierItems")
     except Exception:
-        return None, None
+        items = []
 
     for entry in items:
         text = str(entry)
@@ -97,6 +116,62 @@ def find_agent_item(bus):
             name, path = text.split("/", 1)
             return name, "/" + path
         return text, "/StatusNotifierItem"
+    return find_agent_on_bus(bus)
+
+
+def serves_agent_item(bus, name):
+    # introspect=False: introspecting the agent's dead connection hangs for 25s.
+    obj = bus.get_object(name, AGENT_PATH, introspect=False)
+    props = dbus.Interface(obj, "org.freedesktop.DBus.Properties")
+    return str(props.Get(SNI_IFACE, "Id", timeout=DIRECT_CALL_TIMEOUT)) == AGENT_ID
+
+
+def find_agent_on_bus(bus):
+    """Find the agent's item when the watcher does not list it (see the notes at
+    the top). Scans at most every DIRECT_SCAN_INTERVAL seconds while missing."""
+    cached = _direct["name"]
+    if cached:
+        try:
+            if bus.name_has_owner(cached) and serves_agent_item(bus, cached):
+                return cached, AGENT_PATH
+        except dbus.DBusException:
+            pass
+        _direct["name"] = None
+
+    now = time.monotonic()
+    if now < _direct["next_scan"]:
+        return None, None
+    _direct["next_scan"] = now + DIRECT_SCAN_INTERVAL
+
+    try:
+        daemon = dbus.Interface(
+            bus.get_object("org.freedesktop.DBus", "/org/freedesktop/DBus"),
+            "org.freedesktop.DBus")
+        names = [str(n) for n in daemon.ListNames() if str(n).startswith(":")]
+    except dbus.DBusException:
+        return None, None
+
+    # Forget connections that are gone; keep skipping ones that never answer.
+    _direct["stuck"] &= set(names)
+    for name in names:
+        if name in _direct["stuck"]:
+            continue
+        try:
+            pid = int(daemon.GetConnectionUnixProcessID(name))
+            comm = Path(f"/proc/{pid}/comm").read_text().strip().lower()
+        except (dbus.DBusException, OSError, ValueError):
+            continue
+        if "workpuls" not in comm:
+            continue
+        try:
+            if serves_agent_item(bus, name):
+                _direct["name"] = name
+                print(f"agent item found on the bus at {name}, not in the tray "
+                      "registry", file=sys.stderr, flush=True)
+                return name, AGENT_PATH
+        except dbus.DBusException as exc:
+            if exc.get_dbus_name() == "org.freedesktop.DBus.Error.NoReply":
+                _direct["stuck"].add(name)
     return None, None
 
 

@@ -111,6 +111,14 @@ install -m 644 "$AUTOSTART/insightful.desktop" \
         "$HOME/.local/share/applications/insightful.desktop"
 say "autostart + app launcher entries written"
 
+# The generated autostart unit has no restart policy, so a proxy crash meant no
+# icon until the next login. PyQt6 aborts on an unhandled slot exception.
+DROPIN="$HOME/.config/systemd/user/"'app-insightful\x2dtray\x2dproxy@autostart.service.d'
+mkdir -p "$DROPIN"
+printf '[Service]\nRestart=on-failure\nRestartSec=2\n' > "$DROPIN/restart.conf"
+systemctl --user daemon-reload 2>/dev/null || true
+say "proxy restarts itself if it crashes"
+
 echo "==> Dependencies"
 for pkg in python-pyqt6 python-dbus; do
     if pacman -Qq "$pkg" >/dev/null 2>&1; then say "$pkg present"

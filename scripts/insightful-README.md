@@ -74,6 +74,12 @@ re-shows it if not. Qt registers once, on `show()`, and never retries; at login
 the proxy can start before Plasma's `StatusNotifierWatcher` exists, and the icon
 then silently never appears (see Gotchas).
 
+The proxy finds the agent through the tray registry, and falls back to looking
+for the agent's item on the bus directly when the registry doesn't list it (see
+Gotchas). It also runs with `Restart=on-failure` (a systemd drop-in written by
+`insightful-setup.sh`), so a crash brings the icon back within ~2 s instead of at
+the next login.
+
 ### 4. Minimizing leaves a dead entry in the taskbar
 
 `insightful-kwin-script/` hooks `minimizedChanged` and sets
@@ -112,6 +118,17 @@ restart". Check with
 systemd units (`app-…@autostart.service`) with no ordering against the panel, so
 the proxy can start before the tray exists. Hence the proxy's re-register timer.
 
+**The agent's tray item isn't always in the tray registry.** On 2026-10-02 the
+item was alive on the bus (`:1.x/org/ayatana/NotificationItem/workpuls_agent1`,
+Status `Active`) but missing from `RegisteredStatusNotifierItems`. The proxy only
+read the registry, so it treated the agent as gone and kept its icon hidden all
+morning. Registering the item from outside doesn't work, because the watcher
+takes the sender's own bus name. The proxy now finds the item on the bus
+directly: a Workpuls connection whose item at that path answers
+`Id == "workpuls-agent1"`. One of the agent's connections never replies (even
+introspection times out), so those lookups use a 0.5 s timeout and skip it from
+then on.
+
 **Never set `skipSwitcher`.** With the window hidden from the taskbar, Alt+Tab is
 the only fallback if the tray icon fails. Setting it leaves the window
 unreachable.
@@ -139,7 +156,9 @@ Matching on the caption "Insightful" also matches a browser tab titled
 5. `pgrep kdocker` returns nothing.
 6. `isScriptLoaded insightful-tray-only` returns `true` right after login.
 7. Quit Insightful (red button) → the tray icon disappears; relaunch → it returns.
-8. Reboot and confirm all of the above.
+8. Kill the proxy (`systemctl --user kill -s SIGKILL 'app-insightful\x2dtray\x2dproxy@autostart.service'`)
+   → the icon returns within ~2 s.
+9. Reboot and confirm all of the above.
 
 ## Wayland vs X11
 
