@@ -18,8 +18,17 @@ if ! systemctl --user start "$PROXY_UNIT" 2>/dev/null; then
         setsid -f "$HOME/.local/bin/insightful-tray-proxy.py" >/dev/null 2>&1
 fi
 
+# Kept out of ~/Downloads: a Downloads cleanup trashed it once, and launching
+# from the menu then failed with nothing on screen. Say so instead.
+APPIMAGE="${WORKPULS_APPIMAGE:-$HOME/.local/opt/workpuls/Workpuls.AppImage}"
+if [ ! -x "$APPIMAGE" ]; then
+    notify-send -a Insightful -i insightful "Insightful can't start" \
+        "$APPIMAGE is missing or not executable." 2>/dev/null
+    exit 1
+fi
+
 # Dark mode. Workpuls has no theme setting and hardcodes a white page, so let
 # Chromium darken it. --enable-features=WebContentsForceDark and
 # --force-dark-mode do nothing in Electron; only this blink setting works.
 # Don't also invert the window with Meta+Ctrl+U, or it turns light again.
-exec "${WORKPULS_APPIMAGE:-$HOME/Downloads/Workpuls.AppImage}" --no-sandbox --blink-settings=forceDarkModeEnabled=true "$@"
+exec "$APPIMAGE" --no-sandbox --blink-settings=forceDarkModeEnabled=true "$@"

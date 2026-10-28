@@ -14,9 +14,12 @@ sudo pacman -S python-pyqt6 python-dbus
 ./insightful-setup.sh
 ```
 
-Then drop `Workpuls.AppImage` in `~/Downloads` (or set `WORKPULS_APPIMAGE` to
-point elsewhere) and `chmod +x` it. The script is idempotent — re-running it is
-safe.
+Then put `Workpuls.AppImage` in `~/.local/opt/workpuls/` (or set
+`WORKPULS_APPIMAGE` to point elsewhere) and `chmod +x` it. Not `~/Downloads`: a
+Downloads cleanup on 2026-10-25 trashed it along with everything else there, and
+Insightful stopped launching with no error. `insightful-start.sh` now shows a
+notification when the AppImage is missing, and `insightful-setup.sh` warns about
+it. The script is idempotent — re-running it is safe.
 
 ## What's broken out of the box, and what fixes it
 

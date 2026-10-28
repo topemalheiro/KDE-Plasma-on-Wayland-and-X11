@@ -124,6 +124,9 @@ for pkg in python-pyqt6 python-dbus; do
     if pacman -Qq "$pkg" >/dev/null 2>&1; then say "$pkg present"
     else say "MISSING: $pkg  ->  sudo pacman -S $pkg"; fi
 done
+APPIMAGE="${WORKPULS_APPIMAGE:-$HOME/.local/opt/workpuls/Workpuls.AppImage}"
+if [ -x "$APPIMAGE" ]; then say "$APPIMAGE present"
+else say "MISSING: $APPIMAGE  ->  put Workpuls.AppImage there and chmod +x it"; fi
 
 if [ "$RESTART" -eq 1 ]; then
     echo "==> Applying"
