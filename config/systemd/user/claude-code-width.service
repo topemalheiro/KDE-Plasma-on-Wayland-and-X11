@@ -1,0 +1,7 @@
+[Unit]
+Description=Widen the Claude Code VS Code chat box to fill the sidebar
+ConditionPathExists=%h/Projects/KDE-Plasma-on-Wayland/scripts/fix-claude-code-width.sh
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/bash %h/Projects/KDE-Plasma-on-Wayland/scripts/fix-claude-code-width.sh

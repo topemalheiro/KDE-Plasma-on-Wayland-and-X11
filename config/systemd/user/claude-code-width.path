@@ -1,0 +1,9 @@
+[Unit]
+Description=Watch installed VS Code extensions for Claude Code updates
+
+[Path]
+PathChanged=%h/.vscode/extensions/extensions.json
+Unit=claude-code-width.service
+
+[Install]
+WantedBy=default.target

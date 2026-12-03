@@ -1,6 +1,6 @@
 #!/bin/bash
 # Build and install the repo-managed libplasma and plasma-desktop patches
-# against the current reviewed Arch Linux 6.7.3-1 packaging sources.
+# against the current reviewed Arch Linux 6.7.5-1 packaging sources.
 
 set -euo pipefail
 

@@ -29,7 +29,7 @@ usage() {
 Usage: ./scripts/fix-vscode-jumpbox.sh
 
 Installs the VS Code jump-list integration and rebuilds the reviewed Plasma
-6.7.3 libplasma/plasma-desktop patch pair.
+6.7.5 libplasma/plasma-desktop patch pair.
 EOF
 }
 
