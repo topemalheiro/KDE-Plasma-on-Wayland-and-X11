@@ -1,0 +1,236 @@
+#!/usr/bin/env python3
+"""focus-lock-proxy - the network half of Focus Lock.
+
+/etc/hosts points Instagram's and YouTube's web hosts at 0.0.0.0, so no program
+can reach them directly. The browsers that carry the Focus Lock extension get a
+PAC script (through their policies) that sends just those hosts here, and this
+proxy tunnels them out, but only for connections that come from one of the
+covered browser binaries, and not when that browser was started with its
+extensions switched off. Any other browser, including one installed later, cannot
+load those sites at all.
+
+Listens on 127.0.0.1:47213:
+  GET /proxy.pac        the PAC script
+  GET /updates.xml      the extension's update manifest (Chromium policies)
+  GET /focus-lock.crx   the packed extension
+  CONNECT host:443      the tunnel, for HOSTS and the binaries in BROWSERS
+
+Runs as root (focus-lock-proxy.service) because finding which program owns a
+connection means reading other processes' /proc entries. The unit gives it a
+private /etc/hosts, nsswitch.conf and resolv.conf, so its own lookups reach the
+real addresses.
+"""
+import asyncio
+import os
+import sys
+import time
+
+PORT = 47213
+OPT = "/opt/focus-lock"
+HOSTS = {
+    "www.instagram.com", "instagram.com",
+    "www.youtube.com", "youtube.com", "m.youtube.com", "youtu.be",
+    "www.youtube-nocookie.com", "youtube-nocookie.com",
+}
+# Browsers whose policies force-install the extension.
+BROWSERS = {
+    "/opt/microsoft/msedge/msedge",
+    "/opt/google/chrome/chrome",
+    "/usr/lib/chromium/chromium",
+    "/usr/lib/firefox/firefox",
+}
+# Command-line flags that start a browser without its extensions, or with a way
+# to switch them off: headless Chromium ignores the policies, and Firefox's
+# automation with system access can disable add-ons.
+NO_EXTENSIONS = (
+    "--disable-extensions", "-safe-mode", "--safe-mode", "--headless", "-headless",
+    "-marionette", "--marionette", "-remote-allow-system-access", "--remote-allow-system-access",
+)
+FILES = {
+    "/updates.xml": ("updates.xml", "text/xml"),
+    "/focus-lock.crx": ("focus-lock.crx", "application/x-chrome-extension"),
+}
+
+PAC = (
+    "function FindProxyForURL(url, host) {\n"
+    "  host = host.toLowerCase();\n"
+    "  if (" + " ||\n      ".join('host == "%s"' % h for h in sorted(HOSTS)) + ")\n"
+    '    return "PROXY 127.0.0.1:%d";\n' % PORT
+    + '  return "DIRECT";\n'
+    "}\n"
+)
+
+_logged = {}
+
+
+def log(msg, key=None):
+    """Print to the journal; with a key, at most once a minute per key."""
+    if key is not None:
+        now = time.monotonic()
+        if now - _logged.get(key, -60) < 60:
+            return
+        _logged[key] = now
+    print(msg, flush=True)
+
+
+def exe_of(pid):
+    try:
+        path = os.readlink(f"/proc/{pid}/exe")
+    except OSError:
+        return None
+    return path[: -len(" (deleted)")] if path.endswith(" (deleted)") else path
+
+
+def parent_of(pid):
+    try:
+        with open(f"/proc/{pid}/stat") as f:
+            return int(f.read().rsplit(")", 1)[1].split()[1])
+    except (OSError, ValueError, IndexError):
+        return 0
+
+
+def socket_inode(client_port):
+    """Inode of the client's end of the connection from 127.0.0.1:client_port."""
+    local = "0100007F:%04X" % client_port
+    remote = "0100007F:%04X" % PORT
+    with open("/proc/net/tcp") as f:
+        next(f)
+        for line in f:
+            p = line.split()
+            if p[1] == local and p[2] == remote:
+                return p[9]
+    return None
+
+
+def client_program(client_port):
+    """(pid, binary) of the covered browser that owns the connection, else (None, None)."""
+    inode = socket_inode(client_port)
+    if not inode:
+        return None, None
+    target = f"socket:[{inode}]"
+    for pid in os.listdir("/proc"):
+        if not pid.isdigit():
+            continue
+        exe = exe_of(pid)
+        if exe not in BROWSERS:
+            continue
+        try:
+            fds = os.listdir(f"/proc/{pid}/fd")
+        except OSError:
+            continue
+        for fd in fds:
+            try:
+                if os.readlink(f"/proc/{pid}/fd/{fd}") == target:
+                    return int(pid), exe
+            except OSError:
+                pass
+    return None, None
+
+
+def extensions_off(pid, exe):
+    """True if the browser's main process was started without extensions."""
+    while True:
+        parent = parent_of(pid)
+        if parent <= 1 or exe_of(parent) != exe:
+            break
+        pid = parent
+    try:
+        with open(f"/proc/{pid}/cmdline", "rb") as f:
+            # Chromium rewrites its main process's command line as one string
+            # with spaces, so split on both.
+            args = f.read().decode(errors="replace").replace("\0", " ").split()
+    except OSError:
+        return True
+    return any(a.startswith(NO_EXTENSIONS) for a in args)
+
+
+def check(client_port):
+    pid, exe = client_program(client_port)
+    if pid is None:
+        return False, "not a covered browser"
+    if extensions_off(pid, exe):
+        return False, f"{exe} started without extensions"
+    return True, exe
+
+
+async def reply(writer, status, body=b"", ctype="text/plain"):
+    head = f"HTTP/1.1 {status}\r\nContent-Type: {ctype}\r\nContent-Length: {len(body)}\r\nConnection: close\r\n\r\n"
+    writer.write(head.encode() + body)
+    try:
+        await writer.drain()
+    finally:
+        writer.close()
+
+
+async def pipe(reader, writer):
+    try:
+        while data := await reader.read(65536):
+            writer.write(data)
+            await writer.drain()
+    except (ConnectionError, OSError):
+        pass
+    finally:
+        try:
+            writer.close()
+        except Exception:
+            pass
+
+
+async def handle(reader, writer):
+    try:
+        head = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), 15)
+    except (asyncio.TimeoutError, asyncio.IncompleteReadError, asyncio.LimitOverrunError, ConnectionError):
+        writer.close()
+        return
+    parts = head.split(b"\r\n", 1)[0].decode("latin-1").split()
+    if len(parts) < 2:
+        return await reply(writer, "400 Bad Request")
+    method, target = parts[0], parts[1]
+
+    if method == "GET":
+        path = target.split("?", 1)[0]  # update checks add ?response=updatecheck&x=...
+        if path == "/proxy.pac":
+            return await reply(writer, "200 OK", PAC.encode(), "application/x-ns-proxy-autoconfig")
+        if path in FILES:
+            name, ctype = FILES[path]
+            try:
+                with open(os.path.join(OPT, name), "rb") as f:
+                    return await reply(writer, "200 OK", f.read(), ctype)
+            except OSError:
+                return await reply(writer, "404 Not Found")
+        return await reply(writer, "404 Not Found")
+    if method != "CONNECT":
+        return await reply(writer, "405 Method Not Allowed")
+
+    host, _, port = target.rpartition(":")
+    host = host.strip("[]").lower()
+    if host not in HOSTS or port != "443":
+        return await reply(writer, "403 Forbidden")
+    ok, who = await asyncio.get_running_loop().run_in_executor(None, check, writer.get_extra_info("peername")[1])
+    if not ok:
+        log(f"refused {host}: {who}", key=(host, who))
+        return await reply(writer, "403 Forbidden")
+
+    try:
+        up_reader, up_writer = await asyncio.wait_for(
+            asyncio.open_connection(host, 443, happy_eyeballs_delay=0.25), 15)
+    except (OSError, asyncio.TimeoutError) as e:
+        log(f"cannot reach {host}: {e}", key=("up", host))
+        return await reply(writer, "502 Bad Gateway")
+    writer.write(b"HTTP/1.1 200 Connection Established\r\n\r\n")
+    await writer.drain()
+    await asyncio.gather(pipe(reader, up_writer), pipe(up_reader, writer))
+
+
+async def main():
+    server = await asyncio.start_server(handle, "127.0.0.1", PORT)
+    log(f"focus-lock-proxy listening on 127.0.0.1:{PORT}")
+    async with server:
+        await server.serve_forever()
+
+
+if __name__ == "__main__":
+    if len(sys.argv) > 1 and sys.argv[1] == "--pac":
+        sys.stdout.write(PAC)
+        sys.exit(0)
+    asyncio.run(main())

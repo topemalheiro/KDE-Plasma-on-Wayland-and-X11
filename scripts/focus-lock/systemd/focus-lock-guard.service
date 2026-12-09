@@ -1,0 +1,6 @@
+[Unit]
+Description=Focus Lock guard: put back anything changed or removed
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/focus-lock-guard

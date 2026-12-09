@@ -1,0 +1,53 @@
+// Run: node --test scripts/focus-lock/test/common.test.js
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fl = require("../extension/common.js");
+
+const at = (h, m) => new Date(2026, 11, 9, h, m);
+
+test("YouTube windows are 12:00-13:00 and 18:00-19:00, end exclusive", () => {
+  for (const [h, m, open] of [
+    [0, 0, false], [11, 59, false], [12, 0, true], [12, 59, true], [13, 0, false],
+    [17, 59, false], [18, 0, true], [18, 59, true], [19, 0, false], [23, 59, false],
+  ])
+    assert.equal(fl.flWindowOpen(at(h, m)), open, `${h}:${m}`);
+});
+
+test("minutes until the next window", () => {
+  assert.equal(fl.flMinutesUntilOpen(at(1, 3)), 10 * 60 + 57);
+  assert.equal(fl.flMinutesUntilOpen(at(12, 30)), 0);
+  assert.equal(fl.flMinutesUntilOpen(at(13, 0)), 5 * 60);
+  assert.equal(fl.flMinutesUntilOpen(at(19, 0)), 17 * 60);
+  assert.equal(fl.flClock(12 * 60), "12:00");
+  assert.equal(fl.flDuration(657), "10 h 57 min");
+  assert.equal(fl.flWindowsText(), "12:00–13:00 and 18:00–19:00");
+});
+
+test("Instagram routes", () => {
+  const kind = (p) => fl.flIgRoute(p);
+  assert.deepEqual(kind("/"), { kind: "home" });
+  assert.deepEqual(kind("/reels/"), { kind: "blocked" });
+  assert.deepEqual(kind("/reels/DAbc123/"), { kind: "blocked" });
+  assert.deepEqual(kind("/explore/"), { kind: "blocked" });
+  assert.deepEqual(kind("/explore/tags/cats/"), { kind: "blocked" });
+  assert.deepEqual(kind("/reel/DAbc123/"), { kind: "reel", user: null });
+  assert.deepEqual(kind("/Chainshock.ofc/reel/DAbc123/"), { kind: "reel", user: "chainshock.ofc" });
+  assert.deepEqual(kind("/someone/reels/"), { kind: "profileReels", user: "someone" });
+  for (const p of ["/direct/inbox/", "/stories/someone/123/", "/p/DAbc123/", "/someone/", "/accounts/edit/", "/chainshock.ofc/"])
+    assert.deepEqual(kind(p), { kind: "open" }, p);
+});
+
+test("YouTube routes", () => {
+  const r = (p, s = "") => fl.flYtRoute(p, s);
+  assert.deepEqual(r("/watch", "?v=dQw4w9WgXcQ&t=10"), { kind: "video", id: "dQw4w9WgXcQ" });
+  assert.deepEqual(r("/shorts/abcDEF12345"), { kind: "video", id: "abcDEF12345" });
+  assert.deepEqual(r("/live/abcDEF12345"), { kind: "video", id: "abcDEF12345" });
+  assert.deepEqual(r("/embed/abcDEF12345"), { kind: "video", id: "abcDEF12345" });
+  for (const p of ["/@chainshock", "/@ChainShock/videos", "/channel/UCNlCcUPK_7jX9UVt3d1BbFw/live"])
+    assert.equal(r(p).kind, "own", p);
+  for (const p of ["/live_chat", "/account", "/account_notifications", "/upload", "/signin", "/t/terms"])
+    assert.equal(r(p).kind, "neutral", p);
+  for (const p of ["/", "/results", "/feed/subscriptions", "/feed/history", "/feed/you", "/playlist", "/@someoneelse", "/@chainshockfan", "/channel/UCother", "/gaming", "/watch_videos"])
+    assert.equal(r(p).kind, "blocked", p);
+});

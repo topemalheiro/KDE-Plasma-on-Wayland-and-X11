@@ -1,0 +1,29 @@
+[Unit]
+Description=Focus Lock proxy: Instagram and YouTube only for the covered browsers
+After=network.target
+
+[Service]
+ExecStart=/usr/bin/python3 -I /opt/focus-lock/focus-lock-proxy
+Restart=always
+RestartSec=2
+# The proxy's own lookups must reach the real addresses, not the 0.0.0.0 that
+# /etc/hosts gives everyone else.
+BindReadOnlyPaths=/opt/focus-lock/net/hosts:/etc/hosts /opt/focus-lock/net/nsswitch.conf:/etc/nsswitch.conf /opt/focus-lock/net/resolv.conf:/etc/resolv.conf
+# Root only to read other processes' /proc entries (who owns a connection).
+CapabilityBoundingSet=CAP_SYS_PTRACE CAP_DAC_READ_SEARCH
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictRealtime=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

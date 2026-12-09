@@ -1,0 +1,80 @@
+/* Focus Lock (YouTube) */
+
+/* Locked page: the masthead and the sidebar stay, the page content goes. */
+html.fl-yt-block ytd-page-manager,
+html.fl-yt-block ytd-miniplayer,
+html.fl-yt-block.fl-yt-embed body {
+  visibility: hidden !important;
+}
+
+/* A video whose owner is not known yet. */
+html.fl-yt-pending #movie_player,
+html.fl-yt-pending #shorts-player,
+html.fl-yt-pending #secondary,
+html.fl-yt-pending ytd-miniplayer {
+  visibility: hidden !important;
+}
+
+/* Your own video outside the windows: no recommendations or end screens. The
+   column keeps its space, so the page layout does not shift. */
+html.fl-yt-ownvideo #secondary {
+  visibility: hidden !important;
+}
+
+html.fl-yt-ownvideo .ytp-endscreen-content,
+html.fl-yt-ownvideo .ytp-ce-element,
+html.fl-yt-ownvideo .ytp-autonav-endscreen-countdown-overlay,
+html.fl-yt-ownvideo .ytp-fullscreen-grid,
+html.fl-yt-closed ytd-miniplayer {
+  display: none !important;
+}
+
+.fl-panel {
+  position: fixed;
+  z-index: 2147483647;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(480px, calc(100vw - 32px));
+  box-sizing: border-box;
+  padding: 24px 28px;
+  border: 1px solid #3f3f3f;
+  border-radius: 12px;
+  background: #212121;
+  color: #f1f1f1;
+  font: 14px/1.5 Roboto, Arial, sans-serif;
+  text-align: center;
+  visibility: visible !important;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
+}
+
+.fl-panel .fl-title {
+  margin-bottom: 8px;
+  font-size: 20px;
+  font-weight: 500;
+}
+
+.fl-panel .fl-text {
+  color: #aaa;
+}
+
+.fl-panel .fl-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 18px;
+}
+
+.fl-panel a {
+  padding: 8px 14px;
+  border-radius: 18px;
+  background: #3f3f3f;
+  color: #f1f1f1 !important;
+  text-decoration: none;
+  font-weight: 500;
+}
+
+.fl-panel a:hover {
+  background: #575757;
+}

@@ -1,0 +1,44 @@
+/* Focus Lock (Instagram) */
+
+/* No Reels or Explore in the nav, and no Reels tab on other people's profiles. */
+a[href="/reels/"],
+a[href="/explore/"],
+.fl-gone {
+  display: none !important;
+}
+
+/* Home: no posts. instagram.js also hides the loader and the suggestions. */
+html.fl-ig-home main article,
+html.fl-ig-home .fl-hide {
+  display: none !important;
+}
+
+/* While leaving a blocked page, and while a reel's owner is not known yet. */
+html.fl-ig-blocked main,
+html.fl-ig-blocked div[role="dialog"],
+html.fl-ig-pending main video,
+html.fl-ig-pending div[role="dialog"] video {
+  visibility: hidden !important;
+}
+
+.fl-note {
+  position: fixed;
+  z-index: 2147483647;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  max-width: 90vw;
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: #262626;
+  color: #f5f5f5;
+  font: 13px/1.4 -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.4);
+  pointer-events: none;
+}
+
+#fl-ig-toast {
+  bottom: 64px;
+  background: #ed4956;
+  color: #fff;
+}

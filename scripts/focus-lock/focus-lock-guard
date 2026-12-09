@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# focus-lock-guard - keeps Focus Lock in place. Runs as root every minute
+# (focus-lock-guard.timer) and puts back whatever was changed or deleted:
+#   - every installed file (list in /var/lib/focus-lock/files, originals in
+#     /var/lib/focus-lock/pristine), with the immutable flag set again;
+#   - the Instagram/YouTube block in /etc/hosts;
+#   - the proxy service and this timer, enabled and running.
+set -uo pipefail
+
+STATE=/var/lib/focus-lock
+BLOCK=/opt/focus-lock/hosts-block
+log() { echo "focus-lock-guard: $*"; }
+
+[ -f "$STATE/files" ] || { log "no $STATE/files; nothing to guard"; exit 1; }
+
+while IFS= read -r path; do
+    [ -n "$path" ] || continue
+    src=$STATE/pristine$path
+    [ -f "$src" ] || continue
+    if ! cmp -s "$src" "$path"; then
+        chattr -i "$path" 2>/dev/null
+        install -D -m "$(stat -c %a "$src")" -o root -g root "$src" "$path" && log "restored $path"
+    fi
+    chattr +i "$path" 2>/dev/null
+done < "$STATE/files"
+
+# /etc/hosts: drop every line that maps one of the blocked names (an older block,
+# or an override added above it) and end the file with the current block.
+if [ -f "$BLOCK" ]; then
+    names=$(awk '!/^#/ { for (i = 2; i <= NF; i++) print $i }' "$BLOCK" | sort -u | tr '\n' ' ')
+    want=$(awk -v names="$names" '
+        BEGIN { n = split(names, a, " "); for (i = 1; i <= n; i++) ours[a[i]] = 1 }
+        /^# (>>>|<<<) focus-lock/ { next }
+        !/^[[:space:]]*#/ { for (i = 2; i <= NF; i++) if ($i in ours) next }
+        { print }' /etc/hosts; cat "$BLOCK")
+    if [ "$want" != "$(cat /etc/hosts)" ]; then
+        printf '%s\n' "$want" > /etc/hosts && log "restored the block in /etc/hosts"
+    fi
+fi
+
+for unit in focus-lock-proxy.service focus-lock-guard.timer; do
+    systemctl is-enabled --quiet "$unit" || { systemctl enable --quiet "$unit" && log "re-enabled $unit"; }
+done
+systemctl is-active --quiet focus-lock-proxy.service \
+    || { systemctl start focus-lock-proxy.service && log "restarted focus-lock-proxy.service"; }
+systemctl is-active --quiet focus-lock-guard.timer \
+    || { systemctl start focus-lock-guard.timer && log "restarted focus-lock-guard.timer"; }
+exit 0
