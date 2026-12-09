@@ -21,6 +21,16 @@ fi
 # Kept out of ~/Downloads: a Downloads cleanup trashed it once, and launching
 # from the menu then failed with nothing on screen. Say so instead.
 APPIMAGE="${WORKPULS_APPIMAGE:-$HOME/.local/opt/workpuls/Workpuls.AppImage}"
+# Patched copy (2026-12-01): on Wayland the agent's native X11 screenshot grab
+# segfaults under XWayland, crashing the agent whenever a project has screenshots
+# on. patched/ is the AppImage unpacked, with getScreenshot using Spectacle instead
+# (resources/app/node_modules/@insightfulio/tracker/dist/os/linux/index.js).
+# Re-apply it after an agent update, or delete patched/ to go back.
+PATCHED="$HOME/.local/opt/workpuls/patched/AppRun"
+if [ -z "$WORKPULS_APPIMAGE" ] && [ -x "$PATCHED" ]; then
+    APPIMAGE="$PATCHED"
+    export APPDIR="${PATCHED%/AppRun}"   # AppRun expects the AppImage runtime to set it
+fi
 if [ ! -x "$APPIMAGE" ]; then
     notify-send -a Insightful -i insightful "Insightful can't start" \
         "$APPIMAGE is missing or not executable." 2>/dev/null
