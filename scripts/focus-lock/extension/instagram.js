@@ -1,7 +1,7 @@
 // Focus Lock for Instagram: the home feed shows no posts, the Reels tab and Explore
 // send you back, and a reel plays only if it is yours. Stories from the row on Home
 // play only in the break windows; yours, and anyone's opened from their profile,
-// play any time (flIgStoryVerdict).
+// play any time (flStoryVerdict).
 (() => {
   "use strict";
   const html = document.documentElement;
@@ -132,7 +132,7 @@
       if (author) verdict = own.has(author) ? "open" : "Only your own reels are open";
       else verdict = Date.now() - routeSince > 8000 ? "Only your own reels are open" : "pending";
     } else if (r.kind === "story") {
-      const v = flIgStoryVerdict({ user: r.user, origin: story.origin, first: story.first, own, windowOpen: flWindowOpen(now) });
+      const v = flStoryVerdict({ user: r.user, origin: story.origin, first: story.first, own, windowOpen: flWindowOpen(now) });
       if (v === "home") {
         verdict = `Stories from the row on Home open ${flWindowsText()}`;
         // Moved on from your own story: going back would replay yours, then come here again.

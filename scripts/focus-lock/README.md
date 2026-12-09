@@ -30,7 +30,11 @@ uninstall script.
 - Reels, Watch, Gaming, video pages, shared video links, the groups feed and
   every profile's or page's Reels and Videos tabs send you back to where you
   were. Stricter than Instagram: your own reels are blocked too.
-- Still work: messages, stories, notifications, profile, pages, groups,
+- Stories: the row on Home works only in the break windows, 12:00–13:00 and
+  18:00–19:00. Someone's stories opened from their profile play any time, for
+  that one person. Your own: open them from your profile (or add your numeric
+  profile id to `fbOwn` in `common.js` so they play from the row too).
+- Still work: messages, notifications, profile, pages, groups,
   Marketplace, posting and single posts. `m.`, `mbasic.` and `touch.` redirect
   to `www.facebook.com`; `fb.watch` links do not open.
 

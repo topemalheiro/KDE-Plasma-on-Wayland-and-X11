@@ -8,6 +8,9 @@ const FL = {
   igOwn: ["chainshock.ofc"],
   ytOwnChannels: ["UCNlCcUPK_7jX9UVt3d1BbFw"], // @chainshock
   ytOwnHandles: ["@chainshock"],
+  // Facebook story buckets (your numeric profile id) that always play. Empty: your
+  // own Facebook stories play when opened from your profile.
+  fbOwn: [],
   // The break windows, local time, [start, end) in minutes after midnight. YouTube
   // videos and Instagram's stories row on Home open only inside them.
   windows: [[12 * 60, 13 * 60], [18 * 60, 19 * 60]],
@@ -49,7 +52,7 @@ function flWindowsText(windows = FL.windows) {
 //   reel          one reel; open only if it is yours (user is null when the URL
 //                 does not say whose it is)
 //   profileReels  someone's Reels tab; open only if it is yours
-//   story         someone's stories; see flIgStoryVerdict
+//   story         someone's stories; see flStoryVerdict
 //   highlight     a highlight, opened from a profile: open
 //   open          everything else: DMs, posts, profiles, settings, live
 function flIgRoute(path) {
@@ -65,7 +68,7 @@ function flIgRoute(path) {
   return { kind: "open" };
 }
 
-// Whether a story may play. Your own always do, and so does everything inside the
+// Whether a story may play (Instagram and Facebook). Your own always do, and so does everything inside the
 // break windows. Outside them, stories opened from the row on Home are closed
 // ("home"); stories opened anywhere else (someone's profile, a DM, a link) play
 // for that one person, and are closed once the viewer moves on to someone else
@@ -75,7 +78,7 @@ function flIgRoute(path) {
 //   first       whose story the viewer was opened on
 //   own         Set of your accounts, lower case
 //   windowOpen  whether a break window is open now
-function flIgStoryVerdict({ user, origin, first, own, windowOpen }) {
+function flStoryVerdict({ user, origin, first, own, windowOpen }) {
   if (windowOpen || own.has(user)) return "open";
   if (origin === "home") return "home";
   if (first && user !== first) return "moved";
@@ -84,6 +87,7 @@ function flIgStoryVerdict({ user, origin, first, own, windowOpen }) {
 
 // What a Facebook path is:
 //   home     the news feed: no posts (stories and the composer stay)
+//   story    someone's stories (user is the story bucket); see flStoryVerdict
 //   blocked  Reels, Watch, Gaming, video pages and video tabs of any profile or
 //            page, shared video links, the groups feed
 //   open     everything else (messages, profile, groups, marketplace, posting)
@@ -91,6 +95,9 @@ function flFbRoute(path, search) {
   path = path || "/";
   search = search || "";
   if (path === "/" || path === "" || /^\/(?:home|index)\.php\/?$/.test(path)) return { kind: "home" };
+  if (/^\/stories\/create(?:\/|$)/.test(path)) return { kind: "open" };
+  const st = path.match(/^\/stories\/([^/]+)(?:\/|$)/);
+  if (st) return { kind: "story", user: st[1].toLowerCase() };
   if (
     /^\/(?:reel|reels|watch|videos?|gaming)(?:\/|$)/.test(path) ||
     /^\/(?:video|plugins\/video)\.php\/?$/.test(path) ||
@@ -192,4 +199,4 @@ function flNote(id, text) {
 }
 
 if (typeof module !== "undefined")
-  module.exports = { FL, flWindowOpen, flMinutesUntilOpen, flClock, flDuration, flWindowsText, flIgRoute, flIgStoryVerdict, flFbRoute, flYtRoute, flYtOwnPath };
+  module.exports = { FL, flWindowOpen, flMinutesUntilOpen, flClock, flDuration, flWindowsText, flIgRoute, flStoryVerdict, flFbRoute, flYtRoute, flYtOwnPath };

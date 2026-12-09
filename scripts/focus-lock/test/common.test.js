@@ -43,7 +43,7 @@ test("Instagram routes", () => {
 
 test("Instagram stories: yours always, the Home row only in the windows, one person from elsewhere", () => {
   const own = new Set(["chainshock.ofc"]);
-  const v = (user, origin, first, windowOpen) => fl.flIgStoryVerdict({ user, origin, first, own, windowOpen });
+  const v = (user, origin, first, windowOpen) => fl.flStoryVerdict({ user, origin, first, own, windowOpen });
   // Outside the windows
   assert.equal(v("chainshock.ofc", "home", "chainshock.ofc", false), "open"); // your story from the row
   assert.equal(v("someone", "home", "chainshock.ofc", false), "home"); // the row moved on from yours
@@ -81,10 +81,12 @@ test("Facebook routes", () => {
     "/someone/videos", "/someone/reels/", "/page/videos/123", "/groups/123/videos",
   ])
     assert.equal(kind(p), "blocked", p);
+  assert.deepEqual(fl.flFbRoute("/stories/100012345678901/UzpfSVNDOjE/", "?view_single=false"), { kind: "story", user: "100012345678901" });
+  assert.equal(kind("/stories/create/"), "open");
   assert.equal(kind("/profile.php", "?id=1&sk=reels_tab"), "blocked");
   assert.equal(kind("/profile.php", "?id=1&sk=videos"), "blocked");
   for (const p of [
-    "/messages/t/123", "/stories/123", "/marketplace/", "/groups/123/", "/groups/123/posts/456", "/someone",
+    "/messages/t/123", "/marketplace/", "/groups/123/", "/groups/123/posts/456", "/someone",
     "/someone/posts/123", "/photo.php", "/live/producer/", "/friends", "/settings", "/login",
   ])
     assert.equal(kind(p), "open", p);
