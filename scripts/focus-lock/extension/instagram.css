@@ -1,9 +1,16 @@
 /* Focus Lock (Instagram) */
 
-/* No Reels or Explore in the nav, and no Reels tab on other people's profiles. */
+/* No Reels in the nav, and no Reels tab on other people's profiles. The Search /
+   Explore button stays: Explore opens with its posts hidden. */
 a[href="/reels/"],
-a[href="/explore/"],
 .fl-gone {
+  display: none !important;
+}
+
+/* Explore: no posts or reels, only the search box and account results. */
+html.fl-ig-explore main a[href*="/p/"],
+html.fl-ig-explore main a[href*="/reel/"],
+html.fl-ig-explore main video {
   display: none !important;
 }
 

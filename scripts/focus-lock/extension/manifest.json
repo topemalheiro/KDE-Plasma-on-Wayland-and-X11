@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Focus Lock",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "description": "No Instagram or Facebook feed and no reels. Stories from Instagram's Home row and YouTube videos only 12:00-13:00 and 18:00-19:00.",
   "content_scripts": [
     {

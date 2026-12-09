@@ -48,7 +48,9 @@ function flWindowsText(windows = FL.windows) {
 
 // What an Instagram path is, for the rules in instagram.js.
 //   home          the feed (posts are hidden, stories stay)
-//   blocked       the Reels tab and Explore
+//   explore       Explore and its search page: the posts are hidden, the search
+//                 box stays (Instagram merged Search into Explore)
+//   blocked       the Reels tab, keyword results, tags and places under /explore
 //   reel          one reel; open only if it is yours (user is null when the URL
 //                 does not say whose it is)
 //   profileReels  someone's Reels tab; open only if it is yours
@@ -60,6 +62,7 @@ function flIgRoute(path) {
   if (/^\/stories\/highlights(?:\/|$)/.test(path)) return { kind: "highlight" };
   let s = path.match(/^\/stories\/([A-Za-z0-9._]+)(?:\/|$)/);
   if (s) return { kind: "story", user: s[1].toLowerCase() };
+  if (/^\/explore(?:\/search)?\/?$/.test(path)) return { kind: "explore" };
   if (/^\/(?:reels|explore)(?:\/|$)/.test(path)) return { kind: "blocked" };
   let m = path.match(/^\/(?:([A-Za-z0-9._]+)\/)?reel\/[^/]+/);
   if (m) return { kind: "reel", user: m[1] ? m[1].toLowerCase() : null };

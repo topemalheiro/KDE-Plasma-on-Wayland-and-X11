@@ -29,7 +29,9 @@ test("Instagram routes", () => {
   assert.deepEqual(kind("/"), { kind: "home" });
   assert.deepEqual(kind("/reels/"), { kind: "blocked" });
   assert.deepEqual(kind("/reels/DAbc123/"), { kind: "blocked" });
-  assert.deepEqual(kind("/explore/"), { kind: "blocked" });
+  assert.deepEqual(kind("/explore/"), { kind: "explore" });
+  assert.deepEqual(kind("/explore/search/"), { kind: "explore" });
+  assert.deepEqual(kind("/explore/search/keyword/"), { kind: "blocked" });
   assert.deepEqual(kind("/explore/tags/cats/"), { kind: "blocked" });
   assert.deepEqual(kind("/reel/DAbc123/"), { kind: "reel", user: null });
   assert.deepEqual(kind("/Chainshock.ofc/reel/DAbc123/"), { kind: "reel", user: "chainshock.ofc" });

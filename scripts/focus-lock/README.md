@@ -10,8 +10,10 @@ uninstall script.
 **Instagram**
 
 - Home feed: no posts, For you or Following.
-- Reels tab, Explore and other people's Reels tabs send you back to where you
-  were, like the phone's Reels blocker.
+- Reels tab and other people's Reels tabs send you back to where you were,
+  like the phone's Reels blocker.
+- Explore (which is also Search now) opens with its posts hidden, so you can
+  still search for accounts. Keyword results, tags and places send you back.
 - A reel plays only if it is yours: `chainshock.ofc`, or whichever account you
   are logged in with.
 - Stories:

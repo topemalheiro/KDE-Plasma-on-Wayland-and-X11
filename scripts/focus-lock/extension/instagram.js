@@ -145,6 +145,8 @@
     }
 
     html.classList.toggle("fl-ig-home", r.kind === "home");
+    html.classList.toggle("fl-ig-explore", r.kind === "explore");
+    if (r.kind === "explore") flPause("video");
     html.classList.toggle("fl-ig-pending", verdict === "pending");
     if (verdict === "pending") flPause("video");
     else if (verdict !== "open") leave(verdict, target);
@@ -153,7 +155,9 @@
     const end = windowEnd(now);
     flNote(
       "fl-ig-note",
-      r.kind !== "home"
+      r.kind === "explore"
+        ? "Explore hidden by Focus Lock · searching for accounts still works"
+        : r.kind !== "home"
         ? null
         : end
           ? `Feed hidden by Focus Lock · stories open until ${end}`
