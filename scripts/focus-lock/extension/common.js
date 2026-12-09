@@ -1,5 +1,5 @@
-// Focus Lock: the settings and the logic shared by the Instagram and YouTube
-// scripts. The rules are plain functions so test/common.test.js runs them in Node.
+// Focus Lock: the settings and the logic shared by the Instagram, Facebook and
+// YouTube scripts. The rules are plain functions so test/common.test.js runs them in Node.
 "use strict";
 
 const FL = {
@@ -8,22 +8,22 @@ const FL = {
   igOwn: ["chainshock.ofc"],
   ytOwnChannels: ["UCNlCcUPK_7jX9UVt3d1BbFw"], // @chainshock
   ytOwnHandles: ["@chainshock"],
-  // YouTube videos open only inside these local-time windows: [start, end) in
-  // minutes after midnight.
-  ytWindows: [[12 * 60, 13 * 60], [18 * 60, 19 * 60]],
+  // The break windows, local time, [start, end) in minutes after midnight. YouTube
+  // videos and Instagram's stories row on Home open only inside them.
+  windows: [[12 * 60, 13 * 60], [18 * 60, 19 * 60]],
 };
 
 function flMinuteOfDay(d) {
   return d.getHours() * 60 + d.getMinutes();
 }
 
-function flWindowOpen(d, windows = FL.ytWindows) {
+function flWindowOpen(d, windows = FL.windows) {
   const m = flMinuteOfDay(d);
   return windows.some(([start, end]) => m >= start && m < end);
 }
 
 // Minutes from d until a window opens; 0 while one is open.
-function flMinutesUntilOpen(d, windows = FL.ytWindows) {
+function flMinutesUntilOpen(d, windows = FL.windows) {
   if (flWindowOpen(d, windows)) return 0;
   const m = flMinuteOfDay(d);
   return Math.min(...windows.map(([start]) => (start - m + 1440) % 1440));
@@ -39,7 +39,7 @@ function flDuration(minutes) {
   return h ? `${h} h ${minutes % 60} min` : `${minutes} min`;
 }
 
-function flWindowsText(windows = FL.ytWindows) {
+function flWindowsText(windows = FL.windows) {
   return windows.map(([a, b]) => flClock(a) + "–" + flClock(b)).join(" and ");
 }
 
@@ -49,15 +49,37 @@ function flWindowsText(windows = FL.ytWindows) {
 //   reel          one reel; open only if it is yours (user is null when the URL
 //                 does not say whose it is)
 //   profileReels  someone's Reels tab; open only if it is yours
-//   open          everything else: DMs, stories, posts, profiles, settings, live
+//   story         someone's stories; see flIgStoryVerdict
+//   highlight     a highlight, opened from a profile: open
+//   open          everything else: DMs, posts, profiles, settings, live
 function flIgRoute(path) {
   if (path === "/" || path === "") return { kind: "home" };
+  if (/^\/stories\/highlights(?:\/|$)/.test(path)) return { kind: "highlight" };
+  let s = path.match(/^\/stories\/([A-Za-z0-9._]+)(?:\/|$)/);
+  if (s) return { kind: "story", user: s[1].toLowerCase() };
   if (/^\/(?:reels|explore)(?:\/|$)/.test(path)) return { kind: "blocked" };
   let m = path.match(/^\/(?:([A-Za-z0-9._]+)\/)?reel\/[^/]+/);
   if (m) return { kind: "reel", user: m[1] ? m[1].toLowerCase() : null };
   m = path.match(/^\/([A-Za-z0-9._]+)\/reels\/?$/);
   if (m) return { kind: "profileReels", user: m[1].toLowerCase() };
   return { kind: "open" };
+}
+
+// Whether a story may play. Your own always do, and so does everything inside the
+// break windows. Outside them, stories opened from the row on Home are closed
+// ("home"); stories opened anywhere else (someone's profile, a DM, a link) play
+// for that one person, and are closed once the viewer moves on to someone else
+// ("moved").
+//   user        whose story is on screen
+//   origin      "home" if the viewer was opened from Home, otherwise "other"
+//   first       whose story the viewer was opened on
+//   own         Set of your accounts, lower case
+//   windowOpen  whether a break window is open now
+function flIgStoryVerdict({ user, origin, first, own, windowOpen }) {
+  if (windowOpen || own.has(user)) return "open";
+  if (origin === "home") return "home";
+  if (first && user !== first) return "moved";
+  return "open";
 }
 
 // What a Facebook path is:
@@ -170,4 +192,4 @@ function flNote(id, text) {
 }
 
 if (typeof module !== "undefined")
-  module.exports = { FL, flWindowOpen, flMinutesUntilOpen, flClock, flDuration, flWindowsText, flIgRoute, flFbRoute, flYtRoute, flYtOwnPath };
+  module.exports = { FL, flWindowOpen, flMinutesUntilOpen, flClock, flDuration, flWindowsText, flIgRoute, flIgStoryVerdict, flFbRoute, flYtRoute, flYtOwnPath };

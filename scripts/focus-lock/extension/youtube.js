@@ -1,4 +1,4 @@
-// Focus Lock for YouTube: videos play only inside FL.ytWindows. Outside them your
+// Focus Lock for YouTube: videos play only inside FL.windows. Outside them your
 // channel, your own videos, Studio and the account pages still work; every other
 // page that shows videos is covered by a lock panel.
 (() => {

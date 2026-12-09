@@ -7,15 +7,22 @@ uninstall script.
 
 ## The rules
 
-**Instagram (always)**
+**Instagram**
 
-- Home feed: no posts, For you or Following. Stories stay.
+- Home feed: no posts, For you or Following.
 - Reels tab, Explore and other people's Reels tabs send you back to where you
   were, like the phone's Reels blocker.
 - A reel plays only if it is yours: `chainshock.ofc`, or whichever account you
   are logged in with.
-- Still work: DMs, stories, notifications, posting, live producer, profiles and
-  single posts.
+- Stories:
+  - Yours play any time.
+  - Someone's stories opened from their profile (or a DM, or a link) play any
+    time, for that one person. If the viewer moves on to someone else, it closes
+    and you land on the first person's profile.
+  - The stories row on Home works only in the break windows, 12:00–13:00 and
+    18:00–19:00. Outside them, opening a story from the row sends you back.
+- Still work: DMs, notifications, posting, live producer, profiles, highlights
+  and single posts.
 
 **Facebook (always)**
 
@@ -55,12 +62,15 @@ only). It fixes the Chromium extension ID, `gonkeagmojfjjnibndigjkjjdbdfihcd`.
 
 The only allowed changes make it stricter or fix breakage.
 
-1. Edit the files here. The settings (own accounts, time windows) are at the
-   top of `extension/common.js`.
+1. Edit the files here. The settings (own accounts, the break windows) are at
+   the top of `extension/common.js`.
 2. Bump `version` in `extension/manifest.json`, otherwise installed browsers
    keep the old copy.
 3. Run `node --test test/common.test.js`, then `sudo ./install.sh`. It
    rebuilds, reinstalls and relocks everything.
+4. Edge, Chrome and Chromium only check for a new version every few hours. To
+   get it now, open `edge://extensions` (or `chrome://extensions`), switch on
+   Developer mode and press Update. Firefox loads it at its next start.
 
 Instagram, Facebook and YouTube change their pages now and then. If a rule
 stops working, the selectors to look at are in `instagram.js` (`hideFeed`,

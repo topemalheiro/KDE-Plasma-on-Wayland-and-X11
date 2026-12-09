@@ -13,7 +13,9 @@ html.fl-ig-home .fl-hide {
   display: none !important;
 }
 
-/* While leaving a blocked page, and while a reel's owner is not known yet. */
+/* While leaving a blocked page (all of Instagram's page; the notes stay), and while
+   a reel's owner is not known yet. */
+html.fl-ig-blocked body > div:not(.fl-note),
 html.fl-ig-blocked main,
 html.fl-ig-blocked div[role="dialog"],
 html.fl-ig-pending main video,

@@ -1,5 +1,7 @@
-// Focus Lock for Instagram: the home feed shows no posts (stories stay), the Reels
-// tab and Explore send you back, and a reel plays only if it is yours.
+// Focus Lock for Instagram: the home feed shows no posts, the Reels tab and Explore
+// send you back, and a reel plays only if it is yours. Stories from the row on Home
+// play only in the break windows; yours, and anyone's opened from their profile,
+// play any time (flIgStoryVerdict).
 (() => {
   "use strict";
   const html = document.documentElement;
@@ -9,6 +11,29 @@
   let firstRun = true;
   let meCheckedAt = 0;
   let leftPath = null;
+  let lastPlainPath = null; // the last page that wasn't a story
+
+  // Where the story viewer that's open was opened from, and on whose story. Kept for
+  // the tab, so reloading the viewer doesn't make it look like a fresh link.
+  const STORY_KEY = "fl-ig-story";
+  let story = null;
+  try {
+    story = JSON.parse(sessionStorage.getItem(STORY_KEY) || "null");
+  } catch (e) {}
+  function setStory(value) {
+    story = value;
+    try {
+      if (value) sessionStorage.setItem(STORY_KEY, JSON.stringify(value));
+      else sessionStorage.removeItem(STORY_KEY);
+    } catch (e) {}
+  }
+
+  // The end of the break window that's open now, as "13:00", or null.
+  function windowEnd(now) {
+    const m = now.getHours() * 60 + now.getMinutes();
+    const w = FL.windows.find(([a, b]) => m >= a && m < b);
+    return w ? flClock(w[1]) : null;
+  }
 
   // The nav's "Profile" link points at the account you are logged in with.
   function learnMe() {
@@ -34,8 +59,9 @@
   }
 
   // Go back to where you were, like the phone's Reels blocker; on a fresh page
-  // load (nothing to go back to inside Instagram) go to the home page instead.
-  function leave(reason) {
+  // load (nothing to go back to inside Instagram) go to the home page instead, or
+  // to target when given.
+  function leave(reason, target) {
     html.classList.add("fl-ig-blocked");
     flPause("video");
     flNote("fl-ig-toast", reason);
@@ -43,8 +69,8 @@
     const from = location.pathname;
     if (leftPath === from) return;
     leftPath = from;
-    if (firstRun) {
-      location.replace("/");
+    if (firstRun || target) {
+      location.replace(target || "/");
       return;
     }
     history.back();
@@ -89,22 +115,50 @@
     }
 
     const r = flIgRoute(path);
+    if (r.kind === "story") {
+      if (!story) setStory({ origin: lastPlainPath === "/" ? "home" : "other", first: r.user });
+    } else if (r.kind !== "highlight") {
+      if (story) setStory(null);
+      lastPlainPath = path;
+    }
+
+    const now = new Date();
     let verdict = "open";
+    let target;
     if (r.kind === "blocked") verdict = "Reels and Explore are blocked by Focus Lock";
     else if (r.kind === "profileReels" && !own.has(r.user)) verdict = "Only your own reels are open";
     else if (r.kind === "reel") {
       const author = r.user || reelAuthor();
       if (author) verdict = own.has(author) ? "open" : "Only your own reels are open";
       else verdict = Date.now() - routeSince > 8000 ? "Only your own reels are open" : "pending";
+    } else if (r.kind === "story") {
+      const v = flIgStoryVerdict({ user: r.user, origin: story.origin, first: story.first, own, windowOpen: flWindowOpen(now) });
+      if (v === "home") {
+        verdict = `Stories from the row on Home open ${flWindowsText()}`;
+        // Moved on from your own story: going back would replay yours, then come here again.
+        if (r.user !== story.first) target = "/";
+      }
+      else if (v === "moved") {
+        verdict = `Only ${story.first}'s stories; the rest open ${flWindowsText()}`;
+        target = "/" + story.first + "/";
+      }
     }
 
     html.classList.toggle("fl-ig-home", r.kind === "home");
     html.classList.toggle("fl-ig-pending", verdict === "pending");
     if (verdict === "pending") flPause("video");
-    else if (verdict !== "open") leave(verdict);
+    else if (verdict !== "open") leave(verdict, target);
 
     if (r.kind === "home") hideFeed();
-    flNote("fl-ig-note", r.kind === "home" ? "Feed hidden by Focus Lock · stories, DMs, your profile and posting still work" : null);
+    const end = windowEnd(now);
+    flNote(
+      "fl-ig-note",
+      r.kind !== "home"
+        ? null
+        : end
+          ? `Feed hidden by Focus Lock · stories open until ${end}`
+          : `Feed hidden by Focus Lock · stories here open ${flWindowsText()} · DMs, profiles and posting work any time`,
+    );
     hideOthersReelsTabs();
     firstRun = false;
   }

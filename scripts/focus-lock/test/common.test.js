@@ -34,8 +34,26 @@ test("Instagram routes", () => {
   assert.deepEqual(kind("/reel/DAbc123/"), { kind: "reel", user: null });
   assert.deepEqual(kind("/Chainshock.ofc/reel/DAbc123/"), { kind: "reel", user: "chainshock.ofc" });
   assert.deepEqual(kind("/someone/reels/"), { kind: "profileReels", user: "someone" });
-  for (const p of ["/direct/inbox/", "/stories/someone/123/", "/p/DAbc123/", "/someone/", "/accounts/edit/", "/chainshock.ofc/"])
+  assert.deepEqual(kind("/stories/Someone/3512345678901234567/"), { kind: "story", user: "someone" });
+  assert.deepEqual(kind("/stories/chainshock.ofc/"), { kind: "story", user: "chainshock.ofc" });
+  assert.deepEqual(kind("/stories/highlights/17912345678901234/"), { kind: "highlight" });
+  for (const p of ["/direct/inbox/", "/p/DAbc123/", "/someone/", "/accounts/edit/", "/chainshock.ofc/"])
     assert.deepEqual(kind(p), { kind: "open" }, p);
+});
+
+test("Instagram stories: yours always, the Home row only in the windows, one person from elsewhere", () => {
+  const own = new Set(["chainshock.ofc"]);
+  const v = (user, origin, first, windowOpen) => fl.flIgStoryVerdict({ user, origin, first, own, windowOpen });
+  // Outside the windows
+  assert.equal(v("chainshock.ofc", "home", "chainshock.ofc", false), "open"); // your story from the row
+  assert.equal(v("someone", "home", "chainshock.ofc", false), "home"); // the row moved on from yours
+  assert.equal(v("someone", "home", "someone", false), "home"); // someone's, from the row
+  assert.equal(v("someone", "other", "someone", false), "open"); // from their profile
+  assert.equal(v("another", "other", "someone", false), "moved"); // viewer moved on to someone else
+  assert.equal(v("chainshock.ofc", "other", "someone", false), "open"); // yours, any time
+  // Inside a window everything plays
+  assert.equal(v("someone", "home", "someone", true), "open");
+  assert.equal(v("another", "other", "someone", true), "open");
 });
 
 test("YouTube routes", () => {
