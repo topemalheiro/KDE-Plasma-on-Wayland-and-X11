@@ -14,6 +14,7 @@ log_info() { echo "[INFO] $1"; }
 
 mkdir -p "$(dirname "$FASTFETCH_DEST")" "$(dirname "$FISH_CONFIG")"
 install -Dm644 "$FASTFETCH_SOURCE" "$FASTFETCH_DEST"
+install -Dm644 "$REPO_ROOT/config/fish/functions/gayfetch.fish" "$(dirname "$FASTFETCH_DEST")/gayfetch.fish"
 
 python3 - <<'PY' "$FISH_CONFIG"
 from pathlib import Path
