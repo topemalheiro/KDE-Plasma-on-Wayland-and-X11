@@ -1,0 +1,234 @@
+#!/usr/bin/env bash
+# refind-boot-order-guard — keep rEFInd present and first in the UEFI boot order.
+#
+# On 2026-10-10, between two Linux boots, the rEFInd NVRAM entry was deleted
+# outright (not demoted: BootOrder was simply the old order minus rEFInd) while
+# Linux was not running. The first version of this guard could only reorder an
+# existing entry, and a grep miss under `set -e` + pipefail made it exit silently
+# once the entry was gone.
+#
+# Run at boot and again before shutdown by refind-boot-order-guard.service, it:
+#   - recreates the rEFInd entry from the files on the Arch ESP if it is missing,
+#   - re-activates it if something marked it inactive,
+#   - removes duplicate rEFInd entries,
+#   - adds a systemd-boot entry if nothing else boots from the Arch ESP (the
+#     firmware's own "UEFI OS" entry may vanish once rEFInd's is back),
+#   - restores the order  rEFInd -> Arch ESP fallback -> Windows -> the rest.
+# With the Arch ESP fallback second, a deleted or broken rEFInd entry makes the
+# firmware fall into systemd-boot/Linux, where this repairs it, not into Windows.
+#
+# NVRAM is written only when something differs. Only rEFInd entries are ever
+# deleted; Windows Boot Manager's entry, BootNext and both ESPs are never
+# modified. Changes and failures are appended to $EVENTS (world-readable) for the
+# desktop notifier; a snapshot of the table goes to the journal on every run.
+#
+#   --dry-run          report what would change, write nothing (no root needed)
+#   --phase=NAME       start | stop (from the unit) | manual; recorded in events
+# Exit: 0 healthy or repaired, 1 could not repair, 2 usage error.
+set -uo pipefail   # no -e: a lookup that finds nothing must never abort the guard
+export LC_ALL=C
+umask 022
+
+ESP_PARTUUID=d8b142c5-9d6f-48a9-9cf4-785982a101a1   # Arch ESP (nvme0n1p7, mounted at /efi)
+LOADER='\EFI\refind\refind_x64.efi'
+LABEL='rEFInd Boot Manager'
+FALLBACK_LOADER='\EFI\systemd\systemd-bootx64.efi'
+FALLBACK_LABEL='Linux Boot Manager'
+WINDOWS_LOADER='\EFI\Microsoft\Boot\bootmgfw.efi'
+ESP_MOUNT=${REFIND_GUARD_ESP_MOUNT:-/efi}
+STATE_DIR=${REFIND_GUARD_STATE_DIR:-/var/lib/refind-boot-order-guard}
+EVENTS=$STATE_DIR/events.log
+LOCK=${REFIND_GUARD_LOCK:-/run/refind-boot-order-guard.lock}
+
+DRY=0 PHASE=manual
+for arg in "$@"; do
+    case $arg in
+        --dry-run) DRY=1 ;;
+        --phase=*) PHASE=${arg#*=} ;;
+        *) echo "usage: $0 [--dry-run] [--phase=start|stop|manual]" >&2; exit 2 ;;
+    esac
+done
+
+log() { echo "refind-boot-order-guard: $*"; }
+event() {   # anything that changed or failed: journal + persistent log
+    log "$*"
+    [ "$DRY" = 1 ] && return 0
+    mkdir -p "$STATE_DIR" && chmod 0755 "$STATE_DIR"
+    printf '%s %s [%s]\n' "$(date -Is)" "$*" "$PHASE" >> "$EVENTS" && chmod 0644 "$EVENTS"
+}
+write() {   # every NVRAM write goes through here
+    if [ "$DRY" = 1 ]; then log "dry-run: would run: $*"; return 0; fi
+    "$@" >/dev/null
+}
+lc() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
+joined() { local IFS=,; echo "$*"; }
+
+command -v efibootmgr >/dev/null || { event "FAILED efibootmgr is not installed"; exit 1; }
+if [ "$DRY" = 0 ]; then
+    [ "$(id -u)" = 0 ] || [ -n "${REFIND_GUARD_TEST:-}" ] \
+        || { echo "refind-boot-order-guard: changing NVRAM needs root (use --dry-run to preview)" >&2; exit 2; }
+    exec 9>"$LOCK" && flock -w 60 9 || { event "FAILED another run held $LOCK for 60 s"; exit 1; }
+fi
+
+# --- the boot table ------------------------------------------------------------
+# efibootmgr v18 -v prints   Boot0002* UEFI OS<TAB>HD(7,GPT,<guid>,...)/\EFI\...EFI<optional-data-hex>
+# The optional data is glued onto the end of the path, so a path matches when it
+# is followed by nothing but hex.
+declare -A LABEL_OF=() PATH_OF=() ACTIVE=() GONE=()
+NUMS=() ORDER=() NEXT=""
+read_table() {
+    LABEL_OF=() PATH_OF=() ACTIVE=() NUMS=() ORDER=() NEXT=""
+    local out line num rest
+    out=$(efibootmgr -v 2>/dev/null) || return 1
+    while IFS= read -r line; do
+        if [[ $line =~ ^BootNext:[[:space:]]*([0-9A-Fa-f]{4}) ]]; then
+            NEXT=${BASH_REMATCH[1]^^}
+        elif [[ $line =~ ^BootOrder:[[:space:]]*(.*)$ ]]; then
+            IFS=, read -ra ORDER <<< "$(printf '%s' "${BASH_REMATCH[1]}" | tr -d '[:space:]' | tr '[:lower:]' '[:upper:]')"
+        elif [[ $line =~ ^Boot([0-9A-Fa-f]{4})(\*?)[[:space:]](.*)$ ]]; then
+            num=${BASH_REMATCH[1]^^}
+            ACTIVE[$num]=0; [ "${BASH_REMATCH[2]}" = "*" ] && ACTIVE[$num]=1
+            rest=${BASH_REMATCH[3]}
+            LABEL_OF[$num]=${rest%%$'\t'*}
+            PATH_OF[$num]=""; [[ $rest == *$'\t'* ]] && PATH_OF[$num]=${rest#*$'\t'}
+            NUMS+=("$num")
+        fi
+    done <<< "$out"
+    return 0
+}
+is_new()     { [ "$1" = NEW ] || [ "$1" = NEWFB ]; }
+exists()     { is_new "$1" || { [ -n "${LABEL_OF[$1]+x}" ] && [ -z "${GONE[$1]+x}" ]; }; }
+on_esp()     { is_new "$1" || [[ $(lc "${PATH_OF[$1]:-}") == *"hd("*",gpt,$(lc "$ESP_PARTUUID"),"* ]]; }
+loads() {    # loads NUM LOADER: the entry's file is exactly LOADER (+ optional-data hex)
+    local p want; p=$(lc "${PATH_OF[$1]:-}"); want=")/$(lc "$2")"
+    [[ $p == *"$want"* ]] && [[ ${p##*"$want"} =~ ^[0-9a-f]*$ ]]
+}
+is_refind()  { [ "$1" = NEW ] || { [ "$1" != NEWFB ] && on_esp "$1" && loads "$1" "$LOADER"; }; }
+is_windows() { ! is_new "$1" && [[ $(lc "${PATH_OF[$1]:-}") == *"$(lc "$WINDOWS_LOADER")"* ]]; }
+pos() {      # index in BootOrder, 9999 if absent
+    local i; for i in "${!ORDER[@]}"; do [ "${ORDER[$i]}" = "$1" ] && { echo "$i"; return; }; done; echo 9999
+}
+esp_disk_part() {   # "disk partnum" of the Arch ESP, from its PARTUUID
+    local disk="" part=""
+    read -r disk part < <(lsblk -no PKNAME,PARTN "/dev/disk/by-partuuid/$ESP_PARTUUID" 2>/dev/null)
+    [ -n "$disk" ] && [ -n "$part" ] && echo "$disk $part"
+}
+esp_has() {         # esp_has '\EFI\x\y.efi' : the file exists on the mounted Arch ESP
+    mountpoint -q "$ESP_MOUNT" || mount "$ESP_MOUNT" 2>/dev/null
+    local rel=${1//\\//}
+    [ -f "$ESP_MOUNT$rel" ]
+}
+
+read_table || { event "FAILED could not read the UEFI boot table (efibootmgr -v)"; exit 1; }
+before=$(joined "${ORDER[@]}")
+
+# Journal-only snapshot every run. When the entry vanishes again, comparing the
+# last good snapshot with the first bad one pins it to the gap between two runs.
+snap="BootOrder=${before:-<empty>}"
+[ -n "$NEXT" ] && snap+=" BootNext=$NEXT"
+for n in "${NUMS[@]}"; do
+    snap+="; $n=${LABEL_OF[$n]}"
+    [ "${ACTIVE[$n]}" = 0 ] && snap+=" (inactive)"
+done
+log "table ($PHASE): $snap"
+
+for n in "${NUMS[@]}"; do
+    if is_windows "$n" && on_esp "$n"; then
+        event "FAILED Boot$n '${LABEL_OF[$n]}' lives on partition $ESP_PARTUUID, so that is not the Arch ESP; refusing to touch anything"
+        exit 1
+    fi
+done
+
+# --- 1. find the valid rEFInd entry, drop duplicates ---------------------------
+refind=()
+for n in "${NUMS[@]}"; do
+    if is_refind "$n"; then refind+=("$n")
+    elif [[ $(lc "${LABEL_OF[$n]}") == refind* ]]; then
+        log "note: ignoring Boot$n '${LABEL_OF[$n]}': it does not load $LOADER from the Arch ESP"
+    fi
+done
+keep=""
+for n in "${refind[@]}"; do   # the one earliest in BootOrder, preferring active ones
+    if [ -z "$keep" ] || { [ "${ACTIVE[$n]}" = 1 ] && [ "${ACTIVE[$keep]}" = 0 ]; } \
+       || { [ "${ACTIVE[$n]}" = "${ACTIVE[$keep]}" ] && [ "$(pos "$n")" -lt "$(pos "$keep")" ]; }; then
+        keep=$n
+    fi
+done
+for n in "${refind[@]}"; do
+    [ "$n" = "$keep" ] && continue
+    if write efibootmgr -b "$n" -B; then GONE[$n]=1; event "DEDUPED removed duplicate rEFInd entry Boot$n, kept Boot$keep"
+    else log "warning: could not remove duplicate rEFInd entry Boot$n"; fi
+done
+
+# --- 2. recreate it if it is gone ----------------------------------------------
+if [ -z "$keep" ]; then
+    esp_has "$LOADER" || { event "FAILED rEFInd entry is missing and $ESP_MOUNT${LOADER//\\//} is not there to recreate it from (BootOrder $before)"; exit 1; }
+    dp=$(esp_disk_part) || { event "FAILED rEFInd entry is missing and the Arch ESP (PARTUUID $ESP_PARTUUID) cannot be found"; exit 1; }
+    read -r disk part <<< "$dp"
+    write efibootmgr --create --disk "/dev/$disk" --part "$part" --loader "$LOADER" --label "$LABEL" \
+        || { event "FAILED efibootmgr could not create the rEFInd entry on /dev/$disk partition $part"; exit 1; }
+    if [ "$DRY" = 1 ]; then
+        keep=NEW
+    else
+        read_table
+        for n in "${NUMS[@]}"; do is_refind "$n" && { keep=$n; break; }; done
+        [ -n "$keep" ] || { event "FAILED created the rEFInd entry but cannot find it afterwards"; exit 1; }
+    fi
+    event "RECREATED rEFInd entry was missing (BootOrder was ${before:-empty}), created Boot$keep"
+fi
+
+# --- 3. make sure the firmware will actually use it ----------------------------
+if ! is_new "$keep" && [ "${ACTIVE[$keep]:-1}" = 0 ]; then
+    write efibootmgr -b "$keep" -a && event "ACTIVATED rEFInd entry Boot$keep had been marked inactive"
+fi
+
+# --- 4. keep a way into Linux second in line -----------------------------------
+fb=""
+has_fallback=0
+for n in "${NUMS[@]}"; do
+    exists "$n" && ! is_refind "$n" && on_esp "$n" && { has_fallback=1; break; }
+done
+if [ "$has_fallback" = 0 ]; then
+    if esp_has "$FALLBACK_LOADER" && dp=$(esp_disk_part); then
+        read -r disk part <<< "$dp"
+        if write efibootmgr --create-only --disk "/dev/$disk" --part "$part" --loader "$FALLBACK_LOADER" --label "$FALLBACK_LABEL"; then
+            if [ "$DRY" = 1 ]; then fb=NEWFB; else read_table; fi
+            event "FALLBACK-CREATED nothing but rEFInd booted from the Arch ESP; added '$FALLBACK_LABEL' so a broken rEFInd falls into Linux, not Windows"
+        else
+            log "warning: could not add the '$FALLBACK_LABEL' fallback entry"
+        fi
+    else
+        log "warning: nothing but rEFInd boots from the Arch ESP and $FALLBACK_LOADER is not there to add a fallback"
+    fi
+fi
+
+# --- 5. order: rEFInd, Arch ESP fallback, Windows, everything else -------------
+declare -A placed=()
+desired=("$keep"); placed[$keep]=1
+add() { exists "$1" && [ -z "${placed[$1]+x}" ] && { desired+=("$1"); placed[$1]=1; }; return 0; }
+for n in "${ORDER[@]}" "${NUMS[@]}"; do is_refind "$n" || ! on_esp "$n" || add "$n"; done
+[ -n "$fb" ] && add "$fb"
+for n in "${ORDER[@]}"; do is_windows "$n" && add "$n"; done
+for n in "${ORDER[@]}"; do is_refind "$n" || add "$n"; done
+
+current=$(joined "${ORDER[@]}")
+want=$(joined "${desired[@]}")
+if [ "$want" != "$current" ]; then
+    if write efibootmgr -o "$want"; then event "REORDERED BootOrder ${current:-empty} -> $want"
+    else event "FAILED could not set BootOrder to $want (it is ${current:-empty})"; exit 1; fi
+else
+    log "ok: rEFInd (Boot$keep) is first: BootOrder $current"
+fi
+
+# --- 6. verify, and check the escape hatch is still there ----------------------
+if [ "$DRY" = 0 ]; then
+    read_table
+    first=${ORDER[0]:-}
+    if [ -z "$first" ] || ! is_refind "$first"; then
+        event "FAILED after repair BootOrder is $(joined "${ORDER[@]}"), which does not start with rEFInd"
+        exit 1
+    fi
+fi
+esp_has '\EFI\BOOT\BOOTX64.EFI' \
+    || log "warning: no fallback loader at $ESP_MOUNT/EFI/BOOT/BOOTX64.EFI (the F8 'UEFI OS' escape hatch)"
+exit 0

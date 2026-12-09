@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Desktop notification when refind-boot-order-guard repaired, or failed to
+# repair, the UEFI boot order since you were last told. Without this the guard
+# fails or fixes things silently: on 2026-10-10 it crashed for two boots in a
+# row and nobody knew. Runs once at the start of the Plasma session.
+set -u
+EVENTS=${REFIND_GUARD_EVENTS:-/var/lib/refind-boot-order-guard/events.log}
+SEEN=${XDG_STATE_HOME:-$HOME/.local/state}/refind-guard-notify.seen
+mkdir -p "$(dirname "$SEEN")"
+
+total=0; [ -r "$EVENTS" ] && total=$(wc -l < "$EVENTS")
+seen=$(cat "$SEEN" 2>/dev/null); case ${seen:-} in ''|*[!0-9]*) seen=0 ;; esac
+[ "$total" -lt "$seen" ] && seen=0          # log was cleared
+
+if [ "$total" -gt "$seen" ]; then
+    new=$(tail -n "$((total - seen))" "$EVENTS")
+    if printf '%s\n' "$new" | grep -q ' FAILED '; then
+        urgency=critical; title="rEFInd guard could NOT repair the boot order"
+    else
+        urgency=normal;   title="Something changed your boot order. rEFInd was put back."
+    fi
+    body=$(printf '%s\n' "$new" | tail -n 4 | sed -E 's/^([0-9-]+)T([0-9:]+)[^ ]* /\1 \2  /' | cut -c1-180)
+    # One deletion is an incident; repeated ones mean a rule is firing (most
+    # likely the firmware at power-on), which no guard can stop from an OS.
+    since=$(date -d '14 days ago' -Is)
+    recent=$(awk -v s="$since" '$1 >= s && $2 == "RECREATED"' "$EVENTS" | wc -l)
+    if [ "$recent" -ge 2 ]; then
+        urgency=critical
+        body+=$'\n'"This is deletion #$recent in 14 days. Something deletes it on a schedule, most likely the firmware at power-on. See scripts/refind-guard/README.md."
+    fi
+    # Plasma renders the body as markup: escape & < > so log text shows verbatim
+    body=$(printf '%s' "$body" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g')
+    notify-send -u "$urgency" -a "rEFInd guard" -i system-reboot "$title" "$body"
+elif systemctl is-failed --quiet refind-boot-order-guard.service; then
+    notify-send -u critical -a "rEFInd guard" -i dialog-error "rEFInd boot guard FAILED" \
+        "rEFInd may no longer be first. Details: journalctl -b -u refind-boot-order-guard"
+fi
+printf '%s\n' "$total" > "$SEEN"

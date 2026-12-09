@@ -1,0 +1,13 @@
+[Unit]
+Description=Notify when the rEFInd boot guard repaired or failed to repair the boot order
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Type=oneshot
+# give Plasma's notification server time to come up
+ExecStartPre=/usr/bin/sleep 15
+ExecStart=%h/.local/bin/refind-guard-notify
+
+[Install]
+WantedBy=graphical-session.target

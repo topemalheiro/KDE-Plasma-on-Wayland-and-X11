@@ -1,0 +1,34 @@
+[Unit]
+Description=Keep rEFInd present and first in the UEFI boot order
+Documentation=file:///home/tope/Projects/KDE-Plasma-on-Wayland-and-X11/scripts/refind-guard/README.md
+ConditionPathExists=/sys/firmware/efi
+# Wants, not Requires: if /efi is broken the guard must still run and fail
+# visibly (a Requires= dependency would leave it silently "inactive"). The
+# ordering also makes the shutdown re-check run before /efi is unmounted.
+# efivarfs needs nothing: PID 1 mounts it before any unit and unmounts it last.
+WantsMountsFor=/efi
+After=local-fs.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/refind-boot-order-guard --phase=start
+# Backstop for changes made while Linux runs (bootctl/refind-install/efibootmgr
+# by hand). The incident it was built for happens while Linux is off, which the
+# start run and the boot order itself cover. Not run if ExecStart failed.
+ExecStop=/usr/local/sbin/refind-boot-order-guard --phase=stop
+TimeoutStartSec=90s
+TimeoutStopSec=90s
+SyslogIdentifier=refind-boot-order-guard
+StateDirectory=refind-boot-order-guard
+StateDirectoryMode=0755
+UMask=0022
+# Only EFI variables and its state directory are written. These keep /usr,
+# /boot, /efi and /etc read-only for it and hide /home; /sys/firmware/efi/efivars
+# and /dev stay writable for efibootmgr.
+ProtectSystem=full
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target
