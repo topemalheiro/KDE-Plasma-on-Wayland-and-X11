@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=RGB Lights
+GenericName=RGB lighting toggle
+Comment=Turn the RAM, fan and AIO lighting on/off and pick an effect (OpenRGB)
+Exec=rgb-tray
+Icon=openrgb
+Terminal=false
+Categories=Utility;
+StartupNotify=false
+X-KDE-autostart-phase=2

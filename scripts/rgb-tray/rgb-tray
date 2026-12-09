@@ -1,0 +1,292 @@
+#!/usr/bin/env python3
+"""rgb-tray - tray toggle for the RGB lighting (RAM, fans, AIO pump) via OpenRGB.
+
+Left-click the tray icon to turn the lights on/off; right-click to pick an
+effect or a colour. The last choice is saved and re-applied at login, because
+the controllers come up dark ("Direct" mode, nothing feeding them colours)
+after Windows' lighting software has had them.
+
+Hardware is scanned once, by the OpenRGB SDK server (openrgb-server.service,
+127.0.0.1 only); every change here is an `openrgb --nodetect` client call to
+it, so clicks are fast and the RAM's SMBus is not re-probed on each one.
+
+  rgb-tray                      start the tray
+  rgb-tray --on | --off | --toggle
+                                change the lights and exit (for shortcuts)
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+OPENRGB = shutil.which("openrgb") or "/usr/bin/openrgb"
+HOST, PORT = "127.0.0.1", 6742
+SERVER_UNIT = "openrgb-server.service"
+STATE = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "rgb-tray" / "state.json"
+DEFAULT = {"on": True, "effect": "rainbow", "color": "FFFFFF"}
+EFFECTS = [("Rainbow", "rainbow"), ("Spectrum cycle", "spectrum cycle"),
+           ("Breathing", "breathing"), ("Static", "static")]
+COLORS = [("White", "FFFFFF"), ("Red", "FF0000"), ("Orange", "FF6000"), ("Yellow", "FFD000"),
+          ("Green", "00FF00"), ("Cyan", "00FFFF"), ("Blue", "0000FF"), ("Purple", "8000FF"),
+          ("Pink", "FF00A0")]
+USES_COLOR = {"static", "breathing"}
+
+
+# --- state + OpenRGB ----------------------------------------------------------
+def load_state() -> dict:
+    try:
+        s = {**DEFAULT, **json.loads(STATE.read_text())}
+    except (OSError, ValueError):
+        s = dict(DEFAULT)
+    if s["effect"] not in {e for _, e in EFFECTS}:
+        s["effect"] = DEFAULT["effect"]
+    return s
+
+
+def save_state(s: dict) -> None:
+    STATE.parent.mkdir(parents=True, exist_ok=True)
+    tmp = STATE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(s, indent=1) + "\n")
+    tmp.replace(STATE)
+
+
+def server_up() -> bool:
+    try:
+        with socket.create_connection((HOST, PORT), timeout=0.3):
+            return True
+    except OSError:
+        return False
+
+
+def ensure_server(wait: float = 30.0) -> bool:
+    """Start the OpenRGB server unit if it is not listening; wait until it is."""
+    if server_up():
+        return True
+    subprocess.run(["systemctl", "--user", "start", SERVER_UNIT],
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    deadline = time.monotonic() + wait
+    while time.monotonic() < deadline:
+        if server_up():
+            time.sleep(0.5)   # let it finish handing out its device list
+            return True
+        time.sleep(0.3)
+    return False
+
+
+def openrgb_args(s: dict) -> list[str]:
+    if not s["on"]:
+        return ["-m", "off"]
+    args = ["-m", s["effect"]]
+    if s["effect"] in USES_COLOR:
+        args += ["-c", s["color"]]
+    return args
+
+
+def apply_blocking(s: dict) -> tuple[bool, str]:
+    if not ensure_server():
+        return False, "the OpenRGB server did not start (systemctl --user status openrgb-server)"
+    r = subprocess.run([OPENRGB, "--nodetect", *openrgb_args(s)],
+                       capture_output=True, text=True, timeout=30)
+    errors = [l for l in (r.stdout + r.stderr).splitlines() if l.startswith("Error")]
+    return (r.returncode == 0 and not errors), "\n".join(errors)
+
+
+def describe(s: dict) -> str:
+    if not s["on"]:
+        return "RGB off"
+    name = dict((e, n) for n, e in EFFECTS)[s["effect"]]
+    if s["effect"] in USES_COLOR:
+        name += f" #{s['color']}"
+    return f"RGB on: {name}"
+
+
+# --- command line -------------------------------------------------------------
+def cli(flag: str) -> int:
+    s = load_state()
+    s["on"] = {"--on": True, "--off": False, "--toggle": not s["on"]}[flag]
+    ok, err = apply_blocking(s)
+    if ok:
+        save_state(s)
+        print(describe(s))
+        return 0
+    print(f"rgb-tray: failed: {err}", file=sys.stderr)
+    return 1
+
+
+# --- tray -----------------------------------------------------------------------
+def tray() -> int:
+    from PyQt6.QtCore import QFileSystemWatcher, QProcess, QRectF, Qt, QTimer
+    from PyQt6.QtGui import (QAction, QActionGroup, QBrush, QColor, QConicalGradient,
+                             QIcon, QPainter, QPen, QPixmap)
+    from PyQt6.QtWidgets import QApplication, QColorDialog, QMenu, QSystemTrayIcon
+
+    app = QApplication(sys.argv)
+    app.setQuitOnLastWindowClosed(False)
+    app.setApplicationName("rgb-tray")
+    if not QSystemTrayIcon.isSystemTrayAvailable():
+        print("rgb-tray: no system tray available", file=sys.stderr)
+        return 1
+
+    state = load_state()
+    busy = {"proc": None, "pending": None}
+
+    def make_icon(s: dict) -> QIcon:
+        pm = QPixmap(64, 64)
+        pm.fill(Qt.GlobalColor.transparent)
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        r = QRectF(6, 6, 52, 52)
+        if not s["on"]:
+            p.setPen(QPen(QColor("#8a8a8a"), 6))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+        elif s["effect"] in USES_COLOR:
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor("#" + s["color"]))
+        else:
+            g = QConicalGradient(32, 32, 90)
+            for i, c in enumerate(["#ff0000", "#ff00ff", "#0000ff", "#00ffff",
+                                   "#00ff00", "#ffff00", "#ff0000"]):
+                g.setColorAt(i / 6, QColor(c))
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QBrush(g))
+        p.drawEllipse(r)
+        p.end()
+        return QIcon(pm)
+
+    icon = QSystemTrayIcon(make_icon(state))
+    menu = QMenu()
+
+    def refresh() -> None:
+        icon.setIcon(make_icon(state))
+        icon.setToolTip(describe(state))
+        act_on.setChecked(state["on"])
+        act_off.setChecked(not state["on"])
+        for a in effect_group.actions():
+            a.setChecked(a.data() == state["effect"])
+
+    def run(s: dict) -> None:
+        """Apply s asynchronously; coalesce clicks made while a call is running."""
+        if busy["proc"] is not None:
+            busy["pending"] = dict(s)
+            return
+        if not server_up():
+            QProcess.startDetached("systemctl", ["--user", "start", SERVER_UNIT])
+        proc = QProcess()
+        busy["proc"] = proc
+
+        def done(code: int, _status) -> None:
+            out = bytes(proc.readAllStandardOutput()).decode(errors="replace")
+            busy["proc"] = None
+            if code != 0 or any(l.startswith("Error") for l in out.splitlines()):
+                icon.showMessage("RGB", "OpenRGB could not apply that. Is openrgb-server running?",
+                                 QSystemTrayIcon.MessageIcon.Warning, 5000)
+            nxt, busy["pending"] = busy["pending"], None
+            if nxt is not None:
+                run(nxt)
+
+        proc.finished.connect(done)
+        proc.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
+        proc.start(OPENRGB, ["--nodetect", *openrgb_args(s)])
+
+    def set_state(**changes) -> None:
+        state.update(changes)
+        save_state(state)
+        refresh()
+        run(state)
+
+    act_on = QAction("Lights on", checkable=True)
+    act_on.triggered.connect(lambda: set_state(on=True))
+    act_off = QAction("Lights off", checkable=True)
+    act_off.triggered.connect(lambda: set_state(on=False))
+    menu.addAction(act_on)
+    menu.addAction(act_off)
+    menu.addSeparator()
+
+    effects = menu.addMenu("Effect")
+    effect_group = QActionGroup(effects)
+    for name, eff in EFFECTS:
+        a = QAction(name, effects, checkable=True)
+        a.setData(eff)
+        a.triggered.connect(lambda _=False, e=eff: set_state(on=True, effect=e))
+        effect_group.addAction(a)
+        effects.addAction(a)
+
+    colors = menu.addMenu("Colour")
+    for name, hexc in COLORS:
+        sw = QPixmap(16, 16)
+        sw.fill(QColor("#" + hexc))
+        a = QAction(QIcon(sw), name, colors)
+        a.triggered.connect(lambda _=False, c=hexc: set_state(
+            on=True, color=c, effect=state["effect"] if state["effect"] in USES_COLOR else "static"))
+        colors.addAction(a)
+    colors.addSeparator()
+
+    def pick_colour() -> None:
+        c = QColorDialog.getColor(QColor("#" + state["color"]), None, "RGB colour")
+        if c.isValid():
+            set_state(on=True, color=c.name()[1:].upper(),
+                      effect=state["effect"] if state["effect"] in USES_COLOR else "static")
+    act_custom = QAction("Custom…", colors)
+    act_custom.triggered.connect(pick_colour)
+    colors.addAction(act_custom)
+
+    menu.addSeparator()
+    act_gui = QAction("Open OpenRGB…", menu)
+    act_gui.triggered.connect(lambda: QProcess.startDetached(OPENRGB, ["--gui"]))
+    act_quit = QAction("Quit", menu)
+    act_quit.triggered.connect(app.quit)
+    menu.addAction(act_gui)
+    menu.addAction(act_quit)
+
+    icon.setContextMenu(menu)
+    icon.activated.connect(lambda reason: set_state(on=not state["on"])
+                           if reason == QSystemTrayIcon.ActivationReason.Trigger else None)
+
+    # follow changes made by `rgb-tray --toggle` from a shortcut
+    STATE.parent.mkdir(parents=True, exist_ok=True)
+    if not STATE.exists():
+        save_state(state)
+    watcher = QFileSystemWatcher([str(STATE)])
+
+    def on_file_changed(path: str) -> None:
+        state.update(load_state())
+        refresh()
+        if path not in watcher.files():   # atomic replace drops the watch
+            watcher.addPath(path)
+    watcher.fileChanged.connect(on_file_changed)
+
+    refresh()
+    icon.show()
+
+    # re-apply the saved state once the server is up (login, after Windows, ...)
+    tries = {"n": 0}
+
+    def initial_apply() -> None:
+        if server_up():
+            QTimer.singleShot(800, lambda: run(state))
+            return
+        tries["n"] += 1
+        if tries["n"] == 1:
+            QProcess.startDetached("systemctl", ["--user", "start", SERVER_UNIT])
+        if tries["n"] < 60:
+            QTimer.singleShot(500, initial_apply)
+        else:
+            icon.showMessage("RGB", "The OpenRGB server did not start.",
+                             QSystemTrayIcon.MessageIcon.Warning, 8000)
+    initial_apply()
+    return app.exec()
+
+
+if __name__ == "__main__":
+    if len(sys.argv) > 1 and sys.argv[1] in ("--on", "--off", "--toggle"):
+        sys.exit(cli(sys.argv[1]))
+    if len(sys.argv) > 1:
+        print(__doc__)
+        sys.exit(0 if sys.argv[1] in ("-h", "--help") else 2)
+    sys.exit(tray())

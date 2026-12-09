@@ -1,0 +1,15 @@
+[Unit]
+Description=OpenRGB SDK server for rgb-tray (localhost only, scans hardware once)
+# The fan controller's /dev/hidraw node is handed to the logged-in user (udev
+# uaccess), so start with the graphical session, not at bare user-manager start.
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+# 127.0.0.1: the SDK server would otherwise listen on every network interface.
+ExecStart=/usr/bin/openrgb --server --server-host 127.0.0.1 --noautoconnect
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=graphical-session.target
