@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """focus-lock-proxy - the network half of Focus Lock.
 
-/etc/hosts points Instagram's and YouTube's web hosts at 0.0.0.0, so no program
+/etc/hosts points the Instagram, Facebook and YouTube web hosts at 0.0.0.0, so no program
 can reach them directly. The browsers that carry the Focus Lock extension get a
 PAC script (through their policies) that sends just those hosts here, and this
 proxy tunnels them out, but only for connections that come from one of the
@@ -31,6 +31,8 @@ HOSTS = {
     "www.instagram.com", "instagram.com",
     "www.youtube.com", "youtube.com", "m.youtube.com", "youtu.be",
     "www.youtube-nocookie.com", "youtube-nocookie.com",
+    "www.facebook.com", "facebook.com", "web.facebook.com",
+    "m.facebook.com", "mbasic.facebook.com", "touch.facebook.com", "free.facebook.com",
 }
 # Browsers whose policies force-install the extension.
 BROWSERS = {

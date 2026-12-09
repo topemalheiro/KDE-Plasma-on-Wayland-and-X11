@@ -15,7 +15,7 @@ OPT=/opt/focus-lock
 KEY=$STATE/extension-key.pem
 FIREFOX_ID=focus-lock@tope.local
 PORT=47213
-BLOCKED="www.instagram.com instagram.com www.youtube.com youtube.com m.youtube.com youtu.be www.youtube-nocookie.com youtube-nocookie.com"
+BLOCKED="www.instagram.com instagram.com www.youtube.com youtube.com m.youtube.com youtu.be www.youtube-nocookie.com youtube-nocookie.com www.facebook.com facebook.com web.facebook.com m.facebook.com mbasic.facebook.com touch.facebook.com free.facebook.com fb.watch"
 CHROMIUM_POLICY_DIRS="/etc/opt/edge/policies/managed /etc/opt/chrome/policies/managed /etc/chromium/policies/managed"
 
 step() { printf '\n== %s ==\n' "$*"; }
@@ -168,4 +168,4 @@ code=$(curl -s -o /dev/null -w '%{http_connect}' --max-time 5 -x "http://127.0.0
 echo "  a program that is not a covered browser gets: $code (403 = refused)"
 echo
 echo "Done. Edge, Chrome and Chromium pick up the policies within a minute (or at"
-echo "the next start); reload open Instagram/YouTube tabs. Firefox needs a restart."
+echo "the next start); reload open Instagram/Facebook/YouTube tabs. Firefox needs a restart."

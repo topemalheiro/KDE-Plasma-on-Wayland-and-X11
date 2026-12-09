@@ -51,3 +51,23 @@ test("YouTube routes", () => {
   for (const p of ["/", "/results", "/feed/subscriptions", "/feed/history", "/feed/you", "/playlist", "/@someoneelse", "/@chainshockfan", "/channel/UCother", "/gaming", "/watch_videos"])
     assert.equal(r(p).kind, "blocked", p);
 });
+
+test("Facebook routes", () => {
+  const kind = (p, q = "") => fl.flFbRoute(p, q).kind;
+  assert.equal(kind("/"), "home");
+  assert.equal(kind("/", "?sk=h_chr"), "home");
+  assert.equal(kind("/home.php"), "home");
+  for (const p of [
+    "/reel/123", "/reels/123", "/reel/", "/watch", "/watch/", "/watch/live/", "/videos/123", "/gaming/",
+    "/video.php", "/plugins/video.php", "/share/v/abc/", "/share/r/abc/", "/groups/feed/", "/search/videos/",
+    "/someone/videos", "/someone/reels/", "/page/videos/123", "/groups/123/videos",
+  ])
+    assert.equal(kind(p), "blocked", p);
+  assert.equal(kind("/profile.php", "?id=1&sk=reels_tab"), "blocked");
+  assert.equal(kind("/profile.php", "?id=1&sk=videos"), "blocked");
+  for (const p of [
+    "/messages/t/123", "/stories/123", "/marketplace/", "/groups/123/", "/groups/123/posts/456", "/someone",
+    "/someone/posts/123", "/photo.php", "/live/producer/", "/friends", "/settings", "/login",
+  ])
+    assert.equal(kind(p), "open", p);
+});

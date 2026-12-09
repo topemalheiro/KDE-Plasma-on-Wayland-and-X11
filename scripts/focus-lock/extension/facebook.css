@@ -1,0 +1,48 @@
+/* Focus Lock (Facebook) */
+
+/* Home: no posts. The feed container and any post inside the main column. */
+html.fl-fb-home [role="feed"],
+html.fl-fb-home [data-pagelet^="FeedUnit"],
+html.fl-fb-home [data-pagelet="Feed"],
+html.fl-fb-home [role="main"] [role="article"] {
+  display: none !important;
+}
+
+/* Nav buttons and links to Watch, Gaming, Reels and video tabs. */
+a[href^="/watch"],
+a[href^="/gaming"],
+a[href^="/reel"],
+a[href^="/videos"],
+a[href*="facebook.com/watch"],
+a[href*="facebook.com/reel"],
+a[href*="facebook.com/gaming"],
+.fl-gone {
+  display: none !important;
+}
+
+/* While leaving a blocked page. */
+html.fl-fb-blocked body {
+  visibility: hidden !important;
+}
+
+.fl-note {
+  position: fixed;
+  z-index: 2147483647;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  max-width: 90vw;
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: #242526;
+  color: #e4e6eb;
+  font: 13px/1.4 system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.4);
+  pointer-events: none;
+}
+
+#fl-fb-toast {
+  bottom: 64px;
+  background: #e41e3f;
+  color: #fff;
+}

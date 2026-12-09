@@ -1,25 +1,67 @@
 {
   "manifest_version": 3,
   "name": "Focus Lock",
-  "version": "1.0.1",
-  "description": "No Instagram feed, Explore or other people's reels. YouTube videos only 12:00-13:00 and 18:00-19:00.",
+  "version": "1.2.0",
+  "description": "No Instagram or Facebook feed and no reels. YouTube videos only 12:00-13:00 and 18:00-19:00.",
   "content_scripts": [
     {
-      "matches": ["*://www.instagram.com/*", "*://instagram.com/*"],
-      "js": ["common.js", "instagram.js"],
-      "css": ["instagram.css"],
+      "matches": [
+        "*://www.instagram.com/*",
+        "*://instagram.com/*"
+      ],
+      "js": [
+        "common.js",
+        "instagram.js"
+      ],
+      "css": [
+        "instagram.css"
+      ],
       "run_at": "document_start"
     },
     {
-      "matches": ["*://www.youtube.com/*", "*://m.youtube.com/*", "*://www.youtube-nocookie.com/*"],
-      "js": ["youtube-main.js"],
+      "matches": [
+        "*://www.facebook.com/*",
+        "*://facebook.com/*",
+        "*://web.facebook.com/*",
+        "*://m.facebook.com/*",
+        "*://mbasic.facebook.com/*",
+        "*://touch.facebook.com/*",
+        "*://free.facebook.com/*"
+      ],
+      "js": [
+        "common.js",
+        "facebook.js"
+      ],
+      "css": [
+        "facebook.css"
+      ],
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "*://www.youtube.com/*",
+        "*://m.youtube.com/*",
+        "*://www.youtube-nocookie.com/*"
+      ],
+      "js": [
+        "youtube-main.js"
+      ],
       "run_at": "document_start",
       "world": "MAIN"
     },
     {
-      "matches": ["*://www.youtube.com/*", "*://m.youtube.com/*", "*://www.youtube-nocookie.com/*"],
-      "js": ["common.js", "youtube.js"],
-      "css": ["youtube.css"],
+      "matches": [
+        "*://www.youtube.com/*",
+        "*://m.youtube.com/*",
+        "*://www.youtube-nocookie.com/*"
+      ],
+      "js": [
+        "common.js",
+        "youtube.js"
+      ],
+      "css": [
+        "youtube.css"
+      ],
       "run_at": "document_start"
     }
   ],

@@ -60,6 +60,28 @@ function flIgRoute(path) {
   return { kind: "open" };
 }
 
+// What a Facebook path is:
+//   home     the news feed: no posts (stories and the composer stay)
+//   blocked  Reels, Watch, Gaming, video pages and video tabs of any profile or
+//            page, shared video links, the groups feed
+//   open     everything else (messages, profile, groups, marketplace, posting)
+function flFbRoute(path, search) {
+  path = path || "/";
+  search = search || "";
+  if (path === "/" || path === "" || /^\/(?:home|index)\.php\/?$/.test(path)) return { kind: "home" };
+  if (
+    /^\/(?:reel|reels|watch|videos?|gaming)(?:\/|$)/.test(path) ||
+    /^\/(?:video|plugins\/video)\.php\/?$/.test(path) ||
+    /^\/share\/[vr](?:\/|$)/.test(path) ||
+    /^\/groups\/feed(?:\/|$)/.test(path) ||
+    /^\/search\/videos(?:\/|$)/.test(path) ||
+    /^\/(?:[^/]+\/){1,2}(?:reels|videos)(?:\/|$)/.test(path) ||
+    /[?&]sk=(?:reels_tab|videos)/.test(search)
+  )
+    return { kind: "blocked" };
+  return { kind: "open" };
+}
+
 function flYtOwnPath(path) {
   const p = path.toLowerCase();
   return (
@@ -148,4 +170,4 @@ function flNote(id, text) {
 }
 
 if (typeof module !== "undefined")
-  module.exports = { FL, flWindowOpen, flMinutesUntilOpen, flClock, flDuration, flWindowsText, flIgRoute, flYtRoute, flYtOwnPath };
+  module.exports = { FL, flWindowOpen, flMinutesUntilOpen, flClock, flDuration, flWindowsText, flIgRoute, flFbRoute, flYtRoute, flYtOwnPath };
