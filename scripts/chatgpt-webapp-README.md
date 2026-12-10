@@ -27,7 +27,8 @@ This repo contains a lightweight local ChatGPT Linux wrapper built around a Chro
 
 - Opens `https://chatgpt.com/` in Chromium app mode.
 - Uses an isolated profile under `~/.local/share/chatgpt-webapp/profile`.
-- Loads only the local wrapper extension with `--disable-extensions-except`.
+- Loads only the local wrapper extension with `--disable-extensions-except`, plus any
+  extension folder (or symlink to one) placed in `~/.local/share/chatgpt-webapp/extensions.d/`.
 - Installs a `ChatGPT` launcher with the cached ChatGPT favicon.
 - Keeps a tray icon alive through `chatgpt-webapp-tray.py`.
 

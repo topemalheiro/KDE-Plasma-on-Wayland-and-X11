@@ -82,3 +82,6 @@ secrets/
 
 # Local X11 session material - contains employer-specific and personal config
 x11/
+
+# Private, separately versioned projects (each its own private repo)
+/private/

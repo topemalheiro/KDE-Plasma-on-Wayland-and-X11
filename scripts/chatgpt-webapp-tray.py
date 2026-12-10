@@ -23,6 +23,9 @@ from PyQt6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
 APP_DIR = Path.home() / ".local" / "share" / "chatgpt-webapp"
 EXTENSION_DIR = APP_DIR / "extension"
+# Extra unpacked extensions (one folder or symlink each) loaded next to the
+# wrapper's own, e.g. private helpers that live outside this repo.
+EXTRA_EXTENSIONS_DIR = APP_DIR / "extensions.d"
 ICON_PATH = Path.home() / ".local" / "share" / "icons" / "hicolor" / "256x256" / "apps" / "chatgpt-webapp.png"
 PID_FILE = APP_DIR / "tray-supervisor.pid"
 BROWSER_LOG_PATH = APP_DIR / "browser.log"
@@ -118,6 +121,15 @@ def profile_dir_for_browser(browser: str) -> Path:
     raise RuntimeError(f"Unsupported Chromium-based browser: {browser}")
 
 
+def extension_dirs() -> str:
+    dirs = [EXTENSION_DIR]
+    if EXTRA_EXTENSIONS_DIR.is_dir():
+        for entry in sorted(EXTRA_EXTENSIONS_DIR.iterdir()):
+            if (entry / "manifest.json").is_file():
+                dirs.append(entry.resolve())
+    return ",".join(str(d) for d in dirs)
+
+
 def browser_command() -> list[str]:
     browser = pick_browser()
     profile_dir = profile_dir_for_browser(browser)
@@ -128,8 +140,8 @@ def browser_command() -> list[str]:
         "--app=https://chatgpt.com/",
         f"--user-data-dir={profile_dir}",
         "--profile-directory=Default",
-        f"--disable-extensions-except={EXTENSION_DIR}",
-        f"--load-extension={EXTENSION_DIR}",
+        f"--disable-extensions-except={extension_dirs()}",
+        f"--load-extension={extension_dirs()}",
         "--class=ChatGPTWebApp",
         "--ozone-platform=x11",
         "--enable-logging=stderr",

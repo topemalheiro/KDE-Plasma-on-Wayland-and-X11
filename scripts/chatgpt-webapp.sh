@@ -13,6 +13,9 @@ export DISABLE_RTKIT="${DISABLE_RTKIT:-1}"
 CHATGPT_URL="${CHATGPT_URL:-https://chatgpt.com/}"
 APP_DIR="${CHATGPT_APP_DIR:-$HOME/.local/share/chatgpt-webapp}"
 EXTENSION_DIR="${CHATGPT_EXTENSION_DIR:-$APP_DIR/extension}"
+# Extra unpacked extensions (one folder or symlink each) loaded next to the
+# wrapper's own, e.g. private helpers that live outside this repo.
+EXTRA_EXTENSIONS_DIR="${CHATGPT_EXTRA_EXTENSIONS_DIR:-$APP_DIR/extensions.d}"
 ICON_FILE="${CHATGPT_ICON_FILE:-$HOME/.local/share/icons/hicolor/32x32/apps/chatgpt-webapp.png}"
 WINDOW_PATTERN="${CHATGPT_WINDOW_PATTERN:-^ChatGPT($|[[:space:]-])}"
 WINDOW_CLASS="${CHATGPT_WINDOW_CLASS:-chatgpt.com.ChatGPTWebApp}"
@@ -34,6 +37,18 @@ if [ "${1:-}" = "--internal-browser" ]; then
 fi
 
 mkdir -p "$APP_DIR"
+
+extension_dirs() {
+    local dirs="$EXTENSION_DIR"
+    local entry
+
+    if [ -d "$EXTRA_EXTENSIONS_DIR" ]; then
+        for entry in "$EXTRA_EXTENSIONS_DIR"/*; do
+            [ -f "$entry/manifest.json" ] && dirs="$dirs,$(readlink -f "$entry")"
+        done
+    fi
+    printf '%s\n' "$dirs"
+}
 
 pick_browser() {
     local candidate
@@ -148,8 +163,8 @@ launch_browser() {
                 --app="$CHATGPT_URL" \
                 --user-data-dir="$profile_dir" \
                 --profile-directory=Default \
-                --disable-extensions-except="$EXTENSION_DIR" \
-                --load-extension="$EXTENSION_DIR" \
+                --disable-extensions-except="$(extension_dirs)" \
+                --load-extension="$(extension_dirs)" \
                 --class=ChatGPTWebApp \
                 --ozone-platform=x11 \
                 "${BROWSER_REALTIME_ARGS[@]}" \
@@ -176,8 +191,8 @@ launch_browser_background() {
                 --app="$CHATGPT_URL" \
                 --user-data-dir="$profile_dir" \
                 --profile-directory=Default \
-                --disable-extensions-except="$EXTENSION_DIR" \
-                --load-extension="$EXTENSION_DIR" \
+                --disable-extensions-except="$(extension_dirs)" \
+                --load-extension="$(extension_dirs)" \
                 --class=ChatGPTWebApp \
                 --ozone-platform=x11 \
                 "${BROWSER_REALTIME_ARGS[@]}" \
