@@ -393,7 +393,7 @@ Icon=edit-clear-history
 Name=Visual Studio Code:
 Comment=Code Editing. Redefined.
 GenericName=Text Editor
-Exec=/usr/bin/code %F
+Exec={Path.home() / '.local' / 'bin' / 'code'} %F
 Icon={icon}
 Type=Application
 StartupNotify=false
@@ -405,7 +405,7 @@ Keywords=vscode;
 
 [Desktop Action new-empty-window]
 Name=New Empty Window
-Exec=/usr/bin/code --new-window %F
+Exec={Path.home() / '.local' / 'bin' / 'code'} --new-window %F
 Icon={icon}
 {''.join(action_entries)}
 """

@@ -1,0 +1,106 @@
+#!/usr/bin/python3 -I
+"""Start VS Code, but never while an earlier VS Code is still shutting down.
+
+VS Code takes a few seconds to quit (extension hosts, language servers). A VS Code
+opened in that window starts next to the dying one, so:
+  - port 9222 is still held by the old one, and the new one comes up without its
+    debugging port (Reprompty's sash snapping and zoom stop working until the next
+    full restart);
+  - both use the same profile at once, which breaks webviews ("Could not register
+    service worker: InvalidStateError").
+
+Installed as ~/.local/bin/code (ahead of /usr/bin/code in PATH) and used by the
+desktop entry and the jump list. When a VS Code is running normally it hands
+straight over to it; when one is starting it waits until it is ready; when one is
+shutting down it waits until it has gone. Then it runs /usr/bin/code.
+"""
+import glob
+import os
+import socket
+import subprocess
+import sys
+import time
+
+REAL = "/usr/bin/code"
+VSCODE = "/opt/visual-studio-code/code"
+WAIT_SECONDS = 30
+
+
+def vscode_processes():
+    """(main, helpers): PIDs of VS Code's main processes and of their helper processes."""
+    main, helpers = [], []
+    for entry in os.listdir("/proc"):
+        if not entry.isdigit():
+            continue
+        try:
+            exe = os.readlink(f"/proc/{entry}/exe")
+            if exe.removesuffix(" (deleted)") != VSCODE:
+                continue
+            with open(f"/proc/{entry}/cmdline", "rb") as f:
+                args = f.read().split(b"\0")
+            with open(f"/proc/{entry}/environ", "rb") as f:
+                env = f.read().split(b"\0")
+        except OSError:
+            continue  # gone, or someone else's
+        if b"ELECTRON_RUN_AS_NODE=1" in env:
+            continue  # the CLI, language servers: not part of a window process tree
+        (helpers if any(a.startswith(b"--type=") for a in args) else main).append(int(entry))
+    return main, helpers
+
+
+def ready():
+    """Whether a running VS Code accepts new windows (its main IPC socket answers)."""
+    runtime = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+    for path in glob.glob(os.path.join(runtime, "vscode-*-main.sock")):
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s.settimeout(0.5)
+        try:
+            s.connect(path)
+            return True
+        except OSError:
+            pass
+        finally:
+            s.close()
+    return False
+
+
+def notify(text):
+    try:
+        subprocess.Popen(
+            ["notify-send", "-a", "VS Code", "-i", "com.visualstudio.code", "-t", "4000", "VS Code", text],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except OSError:
+        pass
+
+
+def main():
+    deadline = time.monotonic() + WAIT_SECONDS
+    started = time.monotonic()
+    told = False
+    while True:
+        main_pids, helpers = vscode_processes()
+        if main_pids and ready():
+            break  # a VS Code is up: /usr/bin/code hands the request to it
+        if not main_pids and not helpers:
+            break  # nothing running, or the old one has fully gone
+        if time.monotonic() > deadline:
+            print(f"vscode-launch-guard: VS Code {main_pids or helpers} still not ready after "
+                  f"{WAIT_SECONDS}s, starting anyway", file=sys.stderr)
+            notify("The previous VS Code is still closing. Starting anyway; if the sash "
+                   "doesn't snap, quit VS Code and open it again.")
+            break
+        if not told and time.monotonic() - started > 1:
+            told = True
+            notify("Waiting for the previous VS Code to finish closing…")
+        time.sleep(0.25)
+    os.execv(REAL, [REAL] + sys.argv[1:])
+
+
+if __name__ == "__main__":
+    if sys.argv[1:2] == ["--guard-status"]:
+        m, h = vscode_processes()
+        print(f"main={m} helpers={len(h)} ready={ready()}")
+        sys.exit(0)
+    main()

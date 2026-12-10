@@ -58,4 +58,4 @@ EOF
     fi
 fi
 
-/usr/bin/code "$@"
+"$HOME/.local/bin/code" "$@"  # through vscode-launch-guard
